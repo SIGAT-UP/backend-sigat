@@ -4,7 +4,7 @@ Requiere ``SIGAT_DB_URL_PRUEBAS`` (ver ``conftest.py``). Usa una base TEMPORAL q
 
 Decisiones del Owner (2026-11-24): cuatro decimales por truncamiento; escenarios excluyentes con las
 desigualdades de la ET §2.1.1 sobre el catálogo (1,0 es Supresión); HU-03: MTD 0,36 -> Supresión.
-Los límites de D siguen pendientes (CT-05): aquí D se recibe ya calculado, como lo guarda ``indice_mtd``.
+D (decisión del Owner): días calendario, ``peri_fin - peri_inicio`` sin sumar 1 (1 al 7 de marzo = 6).
 """
 
 from collections.abc import Iterator
@@ -38,6 +38,50 @@ def _escenario(h: SimpleNamespace, bd: str, mtd: str) -> object:
     sql = f"SELECT e.esce_descripcion FROM sigat.escenario_trampeo e WHERE e.esce_id = sigat.fn_escenario_mtd({valor})"  # noqa: S608 (constantes de la prueba)
     filas = h.consulta(bd, sql)
     return filas[0][0] if filas else None
+
+
+# ------------------------------------------------------------------ días de exposición (D)
+@pytest.mark.parametrize(
+    ("inicio", "fin", "esperado"),
+    [
+        ("2026-03-01", "2026-03-07", 6),  # decisión del Owner: 6, no 7
+        ("2026-02-25", "2026-03-04", 7),  # días calendario, cruza el fin de mes
+        ("2028-02-28", "2028-03-01", 2),  # año bisiesto: incluye el 29 de febrero
+        ("2026-03-01", "2026-03-01", 0),  # periodo de un solo día
+        ("2026-03-07", "2026-03-01", None),  # fin anterior al inicio: inválido
+    ],
+)
+def test_dias_de_exposicion(h: SimpleNamespace, bd: str, inicio: str, fin: str, esperado: int | None) -> None:
+    sql = f"SELECT sigat.fn_dias_exposicion(DATE '{inicio}', DATE '{fin}')"
+    assert _valor(h, bd, sql) == esperado
+
+
+def test_dias_con_fechas_nulas(h: SimpleNamespace, bd: str) -> None:
+    assert _valor(h, bd, "SELECT sigat.fn_dias_exposicion(NULL, DATE '2026-03-07')") is None
+    assert _valor(h, bd, "SELECT sigat.fn_dias_exposicion(DATE '2026-03-01', NULL)") is None
+
+
+def test_periodo_de_un_dia_no_produce_mtd(h: SimpleNamespace, bd: str) -> None:
+    """D = 0: la división no se intenta (no hay error de división entre cero) y no hay MTD ni escenario."""
+    fila = h.consulta(
+        bd,
+        "SELECT sigat.fn_mtd_truncado(4, 2, sigat.fn_dias_exposicion(DATE '2026-03-01', DATE '2026-03-01')),"
+        "       sigat.fn_escenario_mtd(sigat.fn_mtd_truncado(4, 2, 0))",
+    )
+    assert fila == [(None, None)]
+
+
+def test_la_tabla_rechaza_periodos_con_fechas_invertidas(h: SimpleNamespace, bd: str) -> None:
+    r = h.psql(
+        bd,
+        "-c",
+        # Sin disparadores (fn_periodo_valida se ejecutaría antes): se aísla el CHECK de fechas, que sigue activo.
+        "SET session_replication_role = replica;"
+        " INSERT INTO sigat.periodo_trampeo (lote_id, vigi_id, prog_id, peri_inicio, peri_fin)"
+        " VALUES (1, 1, 1, DATE '2026-03-07', DATE '2026-03-01')",
+    )
+    assert r.returncode != 0
+    assert "periodo_trampeo_rango_valido" in r.stderr
 
 
 # ------------------------------------------------------------------ truncamiento a cuatro decimales
@@ -119,11 +163,13 @@ def test_catalogo_con_solape_no_elige_escenario(h: SimpleNamespace) -> None:
 
 # ------------------------------------------------------------------ HU-03
 def test_hu03_mtd_036_es_supresion(h: SimpleNamespace, bd: str) -> None:
-    """HU-03 (PW02b): 9 especímenes, 5 trampas, 5 días -> MTD 0,3600 -> Supresión."""
+    """HU-03 (PW02b): periodo del 2026-03-01 al 2026-03-06 (D = 5), 9 especímenes, 5 trampas
+    -> MTD 9 / (5 × 5) = 0,3600 -> Supresión. Las tres reglas encadenadas desde las fechas del periodo."""
     fila = h.consulta(
         bd,
-        "SELECT x.mtd, e.esce_descripcion"
-        "  FROM (SELECT sigat.fn_mtd_truncado(9, 5, 5) AS mtd) x"
+        "SELECT x.d, x.mtd, e.esce_descripcion"
+        "  FROM (SELECT d, sigat.fn_mtd_truncado(9, 5, d) AS mtd"
+        "          FROM sigat.fn_dias_exposicion(DATE '2026-03-01', DATE '2026-03-06') AS d) x"
         "  LEFT JOIN sigat.escenario_trampeo e ON e.esce_id = sigat.fn_escenario_mtd(x.mtd)",
     )
-    assert fila == [(Decimal("0.3600"), "Supresión")]
+    assert fila == [(5, Decimal("0.3600"), "Supresión")]

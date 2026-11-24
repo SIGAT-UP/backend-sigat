@@ -42,7 +42,8 @@ Extraídos del código en el cierre del Sprint 2 backend (seguían siendo coment
 4. **Foto de perfil** — `identidad.servicio`: `foto_url=None` hasta que el módulo de
    imágenes implemente la URL firmada.
 5. **Cultivo del productor** — `GET /productor/cultivo` sigue respondiendo 501: el campo
-   obligatorio `lotes_revisados` no tiene definición oficial (informe de consumo §9.1.3 y §9.4).
+   obligatorio `lotes_revisados` cuenta trampas con lecturas leídas y no anuladas (decisión del
+   Owner), pero falta definir su alcance: la última visita del productor o la de cada lote.
    Los demás datos ya se calculan en `ServicioConcepto.datos_cultivo`; falta solo esa definición.
 
 ## Reglas sin implementación (backlog de pruebas)

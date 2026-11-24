@@ -16,10 +16,22 @@
 --     0,1 < MTD <= 1,0 -> Supresión (1,0 es Supresión, decisión del Owner); MTD > 1,0 -> Área infestada.
 --     Si el catálogo no deja exactamente un escenario para el valor, devuelve NULL (no elige uno).
 --
--- Qué NO hace: no calcula D ni escribe indice_mtd (los límites de D siguen pendientes del Owner, CT-05; el
--- motor que guarda indice_mtd es de los módulos registro/sincronización), ni cambia las vistas existentes.
+--   * D son días CALENDARIO y se cuentan como diferencia de fechas (decisión del Owner, resuelve CT-05):
+--     D = peri_fin - peri_inicio, sin sumar 1 (del 1 al 7 de marzo: 6 días). fn_dias_exposicion devuelve
+--     NULL si falta una fecha o si el fin es anterior al inicio (la tabla ya lo impide con
+--     periodo_trampeo_rango_valido). Un periodo de un solo día da D = 0 y entonces no hay MTD.
+--
+-- Qué NO hace: no escribe indice_mtd (el motor que lo guarda es de los módulos registro/sincronización), no
+-- define qué lecturas o trampas entran en M y T, ni cambia las vistas existentes.
 -- =====================================================================
 SET search_path = sigat, public;
+
+CREATE OR REPLACE FUNCTION sigat.fn_dias_exposicion(p_inicio date, p_fin date)
+RETURNS integer LANGUAGE sql IMMUTABLE SET search_path = sigat, public AS $$
+  SELECT CASE WHEN p_fin >= p_inicio THEN p_fin - p_inicio END
+$$;
+COMMENT ON FUNCTION sigat.fn_dias_exposicion(date, date) IS
+  'D del MTD: días calendario entre el inicio y el fin del periodo, sin sumar 1 (decisión del Owner: del 1 al 7 de marzo = 6). NULL si falta una fecha o el fin es anterior al inicio.';
 
 CREATE OR REPLACE FUNCTION sigat.fn_mtd_truncado(p_moscas integer, p_trampas integer, p_dias numeric)
 RETURNS numeric LANGUAGE sql IMMUTABLE SET search_path = sigat, public AS $$

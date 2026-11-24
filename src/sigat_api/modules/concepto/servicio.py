@@ -284,12 +284,13 @@ class ServicioConcepto:
 
     async def cultivo_productor(self, actor: Actor) -> e.CultivoProductor:
         """GET /productor/cultivo. Sigue respondiendo 501: ``lotes_revisados`` es obligatorio en el
-        contrato. El Owner confirmó que cuenta TRAMPAS revisadas, no lotes, pero falta definir en qué
-        periodo se cuentan (¿la visita más reciente? ¿solo lecturas leídas?). No se elige uno.
+        contrato. El Owner confirmó que cuenta TRAMPAS (no lotes), solo con lecturas leídas
+        (``lect_leida``) y no anuladas. Falta el alcance: ¿la última visita del productor o la última
+        visita de cada lote? No se elige uno.
         Cuando se defina: ``armar_cultivo(await self.datos_cultivo(actor), lotes_revisados)``."""
         raise NoImplementado(
-            "Cultivo del productor: falta definir el periodo de conteo de lotes_revisados"
-            " (trampas revisadas; pendiente del Owner)"
+            "Cultivo del productor: falta definir el alcance de lotes_revisados (trampas leídas en la"
+            " última visita del productor o en la de cada lote; pendiente del Owner)"
         )
 
     async def inicio_productor(self, actor: Actor) -> InicioProductorDatos:

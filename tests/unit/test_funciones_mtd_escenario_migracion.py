@@ -53,10 +53,11 @@ def test_instalacion_por_psql_incluye_el_archivo_despues_de_las_vistas_de_inform
     )
 
 
-def test_el_sql_solo_agrega_las_dos_funciones() -> None:
+def test_el_sql_solo_agrega_las_tres_funciones() -> None:
     texto = re.sub(r"--.*", "", ARCHIVO_SQL.read_text(encoding="utf-8"))
     fuera = re.sub(r"\$\$.*?\$\$", "$$", texto, flags=re.S)
     assert re.findall(r"CREATE OR REPLACE FUNCTION (sigat\.\w+)", fuera) == [
+        "sigat.fn_dias_exposicion",
         "sigat.fn_mtd_truncado",
         "sigat.fn_escenario_mtd",
     ]
@@ -73,3 +74,11 @@ def test_trunca_y_no_redondea() -> None:
     assert "trunc(" in cuerpo
     assert "round(" not in cuerpo
     assert "indi_valor" not in cuerpo
+
+
+def test_d_es_la_diferencia_de_fechas_sin_sumar_uno() -> None:
+    """Decisión del Owner: del 1 al 7 de marzo son 6 días (D = peri_fin - peri_inicio)."""
+    texto = ARCHIVO_SQL.read_text(encoding="utf-8")
+    cuerpo = texto.split("FUNCTION sigat.fn_dias_exposicion", 1)[1].split("$$", 2)[1]
+    assert "p_fin - p_inicio" in cuerpo
+    assert "+ 1" not in cuerpo
