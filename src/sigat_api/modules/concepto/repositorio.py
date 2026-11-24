@@ -88,14 +88,17 @@ SELECT r.lote_id, l.lote_descripcion,
 # PW01/PW02 (informe de consumo §5.1, §5.2): una fila por lote activo y visible del productor.
 # Todo sale de funciones ya filtradas por usuario (fn_lotes_visibles) o de vistas por lote:
 #   cultivo / vigilancia_activa        -> fn_lote_app (especie del lote; periodo de trampeo abierto)
-#   mtd / concepto                     -> fn_lote_resumen_app (MTD del periodo más reciente del lote)
+#   mtd                                -> MTD del periodo más reciente DE CADA LOTE (fn_mtd_serie_lote,
+#                                         decisión del Owner), con 4 decimales por truncamiento
+#                                         (fn_mtd_truncado, revisión 0011). Nunca un MTD entre lotes.
+#   concepto                           -> fn_lote_resumen_app
 #   ultima_visita / ultima_aplicacion  -> v_resumen_lote (max visi_t_fin_obs / apli_t_observacion vigente)
 #   cosecha y volumen esperados        -> fn_cosecha_lote_vigente, solo si la cosecha sigue ABIERTA
 #                                         (PW01 «Próxima cosecha»; igual criterio que el resumen del lote)
 #   trampas (rango)                    -> v_trampa_lote_vigente + trampa, ordenadas por número (tram_numero)
 _CULTIVO_LOTES = """
 SELECT a.lote_id, a.lote_descripcion, a.cultivo, a.vigilancia_activa,
-       r.mtd, r.concepto, rl.ultima_visita, rl.ultima_aplicacion,
+       mt.mtd, r.concepto, rl.ultima_visita, rl.ultima_aplicacion,
        CASE WHEN cv.abierta THEN cv.cose_fecha_esperada END AS cosecha_esperada,
        CASE WHEN cv.abierta THEN cv.cose_volumen_esperado END AS volumen_esperado,
        tr.trampas::int AS trampas, tr.primera_trampa, tr.ultima_trampa
@@ -103,6 +106,13 @@ SELECT a.lote_id, a.lote_descripcion, a.cultivo, a.vigilancia_activa,
   LEFT JOIN sigat.fn_lote_resumen_app(:u) r ON r.lote_id = a.lote_id
   LEFT JOIN sigat.v_resumen_lote rl ON rl.lote_id = a.lote_id
   LEFT JOIN sigat.fn_cosecha_lote_vigente(:u) cv ON cv.lote_id = a.lote_id
+  LEFT JOIN LATERAL (
+       SELECT sigat.fn_mtd_truncado(s.indi_moscas, s.indi_trampas, s.indi_dias_exposicion) AS mtd
+         FROM sigat.fn_mtd_serie_lote(:u) s
+        WHERE s.lote_id = a.lote_id
+        ORDER BY s.peri_fin DESC, s.peri_id DESC
+        LIMIT 1
+  ) mt ON true
   LEFT JOIN LATERAL (
        SELECT count(*) AS trampas,
               (array_agg(t.tram_codigo ORDER BY t.tram_numero NULLS LAST, t.tram_codigo))[1] AS primera_trampa,

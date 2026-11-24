@@ -70,8 +70,8 @@ def revision_pendiente(visitas_por_revisar: int) -> str | None:
 
 @dataclass(frozen=True, slots=True)
 class DatosCultivo:
-    """Todo ``CultivoProductor`` salvo ``lotes_revisados`` (sin definición) y ``ultimo_mtd`` (sin
-    criterio para elegir un MTD entre varios lotes): ambos pendientes del Owner."""
+    """Todo ``CultivoProductor`` salvo ``lotes_revisados`` (falta el periodo de conteo) y ``ultimo_mtd``
+    (el Owner decidió que el MTD se presenta por lote, en ``lotes[].mtd``, y no entre todos los lotes)."""
 
     cultivo: str | None
     vigilancia_activa: bool
@@ -137,8 +137,8 @@ def datos_cultivo(filas: list[dict[str, Any]]) -> DatosCultivo:
 
 
 def armar_cultivo(datos: DatosCultivo, lotes_revisados: int) -> e.CultivoProductor:
-    """``CultivoProductor`` completo. ``ultimo_mtd`` va en ``None``: el MTD de cada lote viaja en
-    ``lotes[].mtd`` y no hay criterio aprobado para elegir uno solo."""
+    """``CultivoProductor`` completo. ``ultimo_mtd`` va en ``None`` por decisión del Owner: el MTD más
+    reciente se presenta por cada lote (``lotes[].mtd``), nunca uno general entre lotes."""
     return e.CultivoProductor(
         cultivo=datos.cultivo,
         vigilancia_activa=datos.vigilancia_activa,
@@ -284,16 +284,17 @@ class ServicioConcepto:
 
     async def cultivo_productor(self, actor: Actor) -> e.CultivoProductor:
         """GET /productor/cultivo. Sigue respondiendo 501: ``lotes_revisados`` es obligatorio en el
-        contrato y no tiene definición (informe de consumo §9.1.3 y §9.4: el rótulo es erróneo, el
-        valor sería ``count(lectura_trampa)`` y no se define su alcance). Pendiente del Owner.
+        contrato. El Owner confirmó que cuenta TRAMPAS revisadas, no lotes, pero falta definir en qué
+        periodo se cuentan (¿la visita más reciente? ¿solo lecturas leídas?). No se elige uno.
         Cuando se defina: ``armar_cultivo(await self.datos_cultivo(actor), lotes_revisados)``."""
         raise NoImplementado(
-            "Cultivo del productor: falta la definición oficial de lotes_revisados (pendiente del Owner)"
+            "Cultivo del productor: falta definir el periodo de conteo de lotes_revisados"
+            " (trampas revisadas; pendiente del Owner)"
         )
 
     async def inicio_productor(self, actor: Actor) -> InicioProductorDatos:
-        """Bloque ``productor`` de GET /yo/inicio (PW01). ``ultimo_mtd`` no se incluye: no hay un
-        criterio aprobado para elegir un MTD entre varios lotes (pendiente del Owner)."""
+        """Bloque ``productor`` de GET /yo/inicio (PW01). ``ultimo_mtd`` no se incluye: el Owner decidió
+        que el MTD se presenta por cada lote, no uno general entre los lotes del productor."""
         datos = await self.datos_cultivo(actor)
         return InicioProductorDatos(
             lotes=len(datos.lotes),

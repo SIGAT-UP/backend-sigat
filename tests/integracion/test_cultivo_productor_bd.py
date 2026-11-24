@@ -9,7 +9,9 @@ Escenario:
   - Lote 11 (Durazno): periodo de trampeo ABIERTO con MTD 9 / (5 × 5) = 0,36 (escenario Supresión);
     trampas vigentes 54125-R1-1, -3 y -5 (la -7 se retiró del lote); visita V1; aplicación A1 corregida
     (v2) y A2 anulada; cosecha ABIERTA esperada el 2026-11-15 con 850 kg.
-  - Lote 12 (Durazno): periodo cerrado sin MTD; visita V2 (la más reciente de Ana); cosecha ya cerrada.
+  - Lote 12 (Durazno): dos periodos cerrados con MTD: el antiguo 1 / (10 × 1) = 0,1 y el más reciente
+    2 / (3 × 1) = 0,6666… (truncado a 0,6666, no redondeado a 0,6667); visita V2 (la más reciente de Ana);
+    cosecha ya cerrada.
   - Lote 13: dado de baja -> nunca aparece.
   - Planificaciones: 2 pendientes y 1 aceptada dirigidas a ella.
 * Bruno (productor, predio 2): lote 21 sin especie ni periodo, con visita, aplicación y planificación
@@ -98,11 +100,14 @@ INSERT INTO programa_inspeccion (prog_id, pred_id, prog_version, prog_vigente_de
   VALUES (1, 1, 1, DATE '2026-01-01', 7, 50);
 INSERT INTO periodo_trampeo (peri_id, lote_id, vigi_id, prog_id, peri_inicio, peri_fin, peri_estado) VALUES
   (1, 11, 1, 1, DATE '2026-03-08', DATE '2026-03-14', 'abierto'),
-  (2, 12, 1, 1, DATE '2026-03-01', DATE '2026-03-07', 'cerrado');
+  (2, 12, 1, 1, DATE '2026-03-01', DATE '2026-03-07', 'cerrado'),
+  (3, 12, 1, 1, DATE '2026-03-08', DATE '2026-03-14', 'cerrado');
 INSERT INTO indice_mtd (indi_id, peri_id, indi_version, indi_moscas, indi_trampas, indi_dias_exposicion,
                         indi_umbral_aplicado, norm_id, indi_resultado_contraste, esce_id, indi_calculado_en) VALUES
   (101, 1, 1, 9, 5, 5, NULL, NULL, 'sin_umbral',
-   (SELECT esce_id FROM escenario_trampeo WHERE esce_descripcion = 'Supresión'), '2026-03-14 09:00-05');
+   (SELECT esce_id FROM escenario_trampeo WHERE esce_descripcion = 'Supresión'), '2026-03-14 09:00-05'),
+  (102, 2, 1, 1, 10, 1, NULL, NULL, 'sin_umbral', NULL, '2026-03-07 09:00-05'),
+  (103, 3, 1, 2, 3, 1, NULL, NULL, 'sin_umbral', NULL, '2026-03-14 09:00-05');
 
 INSERT INTO dispositivo (disp_id, disp_plataforma) VALUES ('00000000-0000-0000-0000-0000000000d1', 'android');
 CREATE FUNCTION pg_temp.op(p_entidad text, p_usua integer, p_registro uuid, p_version integer) RETURNS bigint
@@ -227,14 +232,15 @@ def test_cultivo_de_ana_con_datos_reales(h: SimpleNamespace, bd: str) -> None:
 
     lote11, lote12 = datos.lotes
     assert lote11.lote_descripcion == "Lote 1 · Norte"
-    assert lote11.mtd == Decimal("0.360000")  # indice_mtd.indi_valor, calculado por la BD
+    assert lote11.mtd == Decimal("0.3600")  # 9 / (5 × 5), cuatro decimales (decisión del Owner)
     assert lote11.rango_trampas == "54125-R1-1 a 54125-R1-5"  # solo las vigentes, por número
     assert lote11.ultima_visita == V1_FIN
     assert lote11.ultima_aplicacion == A1_OBS
     assert (lote11.cosecha_esperada, lote11.volumen_esperado) == (date(2026, 11, 15), Decimal("850.000"))
     assert lote11.concepto is None  # sin concepto emitido: no se inventa
 
-    assert lote12.mtd is None  # periodo sin índice MTD
+    # El MTD más reciente DE ESTE LOTE (periodo 3), truncado: 2/3 = 0,6666 (redondeado sería 0,6667).
+    assert lote12.mtd == Decimal("0.6666")
     assert lote12.rango_trampas is None
     assert lote12.ultima_visita == V2_FIN
     assert lote12.ultima_aplicacion is None
