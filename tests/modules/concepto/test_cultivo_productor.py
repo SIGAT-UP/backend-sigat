@@ -1,7 +1,7 @@
 """PW01/PW02 — cultivo del productor y bloque ``productor`` del inicio. Sin base de datos.
 
-``GET /productor/cultivo`` sigue en 501 hasta que el Owner defina ``lotes_revisados``; aquí se prueban
-las piezas ya implementadas: el armado de los datos, el rango de trampas y la regla «alguno» de
+Se prueba el armado de los datos, el rango de trampas, la suma de ``lotes_revisados`` (trampas leídas en la
+última visita de cada lote, decisión del Owner), el MTD por lote y la regla «alguno» de
 ``vigilancia_activa`` (interpretación provisional, pendiente de confirmación).
 """
 
@@ -11,7 +11,6 @@ from typing import Any, cast
 
 import pytest
 
-from sigat_api.compartido.errores import NoImplementado
 from sigat_api.compartido.tipos import Actor, Cliente, RolCodigo
 from sigat_api.modules.concepto.repositorio import RepositorioConcepto
 from sigat_api.modules.concepto.servicio import (
@@ -42,6 +41,7 @@ def _fila(lote_id: int, **cambios: Any) -> dict[str, Any]:
         "trampas": 0,
         "primera_trampa": None,
         "ultima_trampa": None,
+        "trampas_revisadas": 0,
     }
     fila.update(cambios)
     return fila
@@ -65,7 +65,12 @@ def test_rango_trampas(trampas: int, primera: str | None, ultima: str | None, es
 def test_sin_lotes_no_inventa_nada() -> None:
     datos = datos_cultivo([])
     assert datos == DatosCultivo(
-        cultivo=None, vigilancia_activa=False, ultima_visita=None, ultima_aplicacion=None, lotes=[]
+        cultivo=None,
+        vigilancia_activa=False,
+        lotes_revisados=0,
+        ultima_visita=None,
+        ultima_aplicacion=None,
+        lotes=[],
     )
 
 
@@ -111,12 +116,22 @@ def test_cultivo_nulo_si_los_lotes_tienen_especies_distintas_o_ninguna() -> None
     assert datos_cultivo([_fila(11), _fila(12, cultivo=None)]).cultivo == "Durazno"
 
 
+def test_lotes_revisados_suma_las_trampas_de_cada_lote() -> None:
+    """Cada lote aporta las trampas leídas en SU última visita (ya contadas sin duplicar por la consulta);
+    el cultivo las suma. Un lote sin visitas o sin lecturas leídas aporta 0."""
+    datos = datos_cultivo(
+        [_fila(11, trampas_revisadas=3), _fila(12, trampas_revisadas=0), _fila(13, trampas_revisadas=2)]
+    )
+    assert datos.lotes_revisados == 5
+    assert datos_cultivo([_fila(11, trampas_revisadas=None)]).lotes_revisados == 0
+
+
 def test_armar_cultivo_no_elige_un_mtd_entre_lotes() -> None:
     datos = datos_cultivo([_fila(11, mtd=Decimal("0.36")), _fila(12, mtd=Decimal("0.07"))])
-    cultivo = armar_cultivo(datos, lotes_revisados=3)
+    cultivo = armar_cultivo(datos)
     assert cultivo.ultimo_mtd is None
     assert [lote.mtd for lote in cultivo.lotes] == [Decimal("0.36"), Decimal("0.07")]
-    assert cultivo.lotes_revisados == 3
+    assert cultivo.lotes_revisados == 0
 
 
 # ------------------------------------------------------------------ servicio
@@ -139,11 +154,33 @@ def _servicio(repo: RepoFalso) -> ServicioConcepto:
     return ServicioConcepto(cast(RepositorioConcepto, repo))
 
 
-async def test_cultivo_productor_sigue_en_501_por_lotes_revisados() -> None:
-    repo = RepoFalso([_fila(11)])
-    with pytest.raises(NoImplementado, match="lotes_revisados"):
-        await _servicio(repo).cultivo_productor(ANA)
-    assert repo.consultas == []  # no consulta la base para luego responder 501
+async def test_cultivo_productor_completo() -> None:
+    repo = RepoFalso(
+        [
+            _fila(11, mtd=Decimal("0.3600"), trampas_revisadas=2, vigilancia_activa=True, ultima_visita=T2),
+            _fila(12, mtd=Decimal("0.6666"), trampas_revisadas=0, ultima_visita=T1),
+        ]
+    )
+    cultivo = await _servicio(repo).cultivo_productor(ANA)
+    assert repo.consultas == [("cultivo_lotes", ANA.usua_id)]
+    assert cultivo.lotes_revisados == 2
+    assert cultivo.ultimo_mtd is None  # decisión del Owner: el MTD va por lote
+    assert [(lote.lote_id, lote.mtd) for lote in cultivo.lotes] == [
+        (11, Decimal("0.3600")),
+        (12, Decimal("0.6666")),
+    ]
+    assert (cultivo.vigilancia_activa, cultivo.ultima_visita, cultivo.cultivo) == (True, T1, "Durazno")
+
+
+async def test_cultivo_productor_sin_lotes() -> None:
+    cultivo = await _servicio(RepoFalso([])).cultivo_productor(ANA)
+    assert (cultivo.lotes, cultivo.lotes_revisados, cultivo.vigilancia_activa) == ([], 0, False)
+    assert (cultivo.cultivo, cultivo.ultima_visita, cultivo.ultimo_mtd, cultivo.ultima_aplicacion) == (
+        None,
+        None,
+        None,
+        None,
+    )
 
 
 async def test_datos_cultivo_consulta_solo_los_lotes_del_actor() -> None:

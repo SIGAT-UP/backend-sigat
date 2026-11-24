@@ -7,15 +7,21 @@ Escenario:
 
 * Ana (productora, predio 1):
   - Lote 11 (Durazno): periodo de trampeo ABIERTO con MTD 9 / (5 × 5) = 0,36 (escenario Supresión);
-    trampas vigentes 54125-R1-1, -3 y -5 (la -7 se retiró del lote); visita V1; aplicación A1 corregida
-    (v2) y A2 anulada; cosecha ABIERTA esperada el 2026-11-15 con 850 kg.
+    trampas vigentes 54125-R1-1, -3, -5 y -11 (la -7 se retiró del lote); aplicación A1 corregida (v2) y
+    A2 anulada; cosecha ABIERTA esperada el 2026-11-15 con 850 kg.
+    Visita antigua V0 (03-05) con las 4 trampas leídas: NO cuenta. Última visita V1 (03-10): T1 leída dos
+    veces (cuenta 1), T2 corregida y leída (cuenta 1), T3 anulada en su v2 (no cuenta), T6 no leída (no
+    cuenta) -> 2 trampas revisadas.
   - Lote 12 (Durazno): dos periodos cerrados con MTD: el antiguo 1 / (10 × 1) = 0,1 y el más reciente
-    2 / (3 × 1) = 0,6666… (truncado a 0,6666, no redondeado a 0,6667); visita V2 (la más reciente de Ana);
-    cosecha ya cerrada.
+    2 / (3 × 1) = 0,6666… (truncado a 0,6666, no redondeado a 0,6667); trampa 54125-R1-13; visita V2 (la
+    más reciente de Ana) con su única lectura NO leída -> 0 trampas revisadas; cosecha ya cerrada.
+  - Lote 14 (Durazno): sin visitas ni trampas -> aporta 0.
   - Lote 13: dado de baja -> nunca aparece.
   - Planificaciones: 2 pendientes y 1 aceptada dirigidas a ella.
+  - lotes_revisados = 2 + 0 + 0 = 2. Con la última visita GENERAL de Ana (V2) daría 0: la prueba distingue
+    la regla del Owner (última visita de CADA lote).
 * Bruno (productor, predio 2): lote 21 sin especie ni periodo, con visita, aplicación y planificación
-  propias, POSTERIORES a las de Ana (no deben filtrarse a Ana).
+  propias, POSTERIORES a las de Ana (no deben filtrarse a Ana); su visita V3 lee la trampa -9 -> 1.
 * Carla: productora sin predios.
 """
 
@@ -31,8 +37,8 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from sigat_api.compartido.errores import NoImplementado
 from sigat_api.compartido.tipos import Actor, Cliente, RolCodigo
+from sigat_api.modules.concepto import esquemas as e
 from sigat_api.modules.concepto.repositorio import RepositorioConcepto
 from sigat_api.modules.concepto.servicio import ServicioConcepto
 
@@ -80,12 +86,15 @@ INSERT INTO lote (lote_id, lote_codigo, lote_descripcion, lote_area, pred_id, es
   (12, 'L12', 'Lote 2 · Centro', 2, 1, (SELECT espc_id FROM especie_cultivo WHERE espc_descripcion = 'Durazno'),
    DATE '2026-01-01', 1, NULL),
   (13, 'L13', 'Lote 3 · Retirado', 2, 1, NULL, DATE '2026-01-01', 1, DATE '2026-02-01'),
+  (14, 'L14', 'Lote 4 · Sur', 1, 1, (SELECT espc_id FROM especie_cultivo WHERE espc_descripcion = 'Durazno'),
+   DATE '2026-01-01', 1, NULL),
   (21, 'L21', 'Lote único', 2, 2, NULL, DATE '2026-01-01', 1, NULL);
 
 INSERT INTO vigilancia (vigi_id, vigi_descripcion) VALUES (1, 'Vigilancia de prueba');
 INSERT INTO trampa (tram_id, tram_codigo, tipt_id, atra_id, esta_id, tram_fecha_registro, tram_tecnico_registro_id)
 SELECT v.id, v.cod, t.tipt_id, (SELECT min(atra_id) FROM atrayente), e.esta_id, DATE '2026-01-01', 1
-  FROM (VALUES (1, '54125-R1-1'), (2, '54125-R1-3'), (3, '54125-R1-5'), (4, '54125-R1-7'), (5, '54125-R1-9')) v(id, cod)
+  FROM (VALUES (1, '54125-R1-1'), (2, '54125-R1-3'), (3, '54125-R1-5'), (4, '54125-R1-7'), (5, '54125-R1-9'),
+               (6, '54125-R1-11'), (7, '54125-R1-13')) v(id, cod)
   JOIN tipo_trampa t ON t.tipt_descripcion = 'Jackson'
   JOIN estado_registro e ON e.esta_descripcion = 'activo';
 INSERT INTO ubicacion_trampa (ubic_id, tram_id, pred_id, lote_id, ubic_fecha, ubic_fecha_fin, tecn_id, vigi_id, ubic_long, ubic_lat) VALUES
@@ -93,7 +102,9 @@ INSERT INTO ubicacion_trampa (ubic_id, tram_id, pred_id, lote_id, ubic_fecha, ub
   (2, 1, 1, 11, DATE '2026-01-01', NULL,              1, 1, -72.5, 7.9),
   (3, 2, 1, 11, DATE '2026-01-01', NULL,              1, 1, -72.5, 7.9),
   (4, 4, 1, 11, DATE '2026-01-01', DATE '2026-03-01', 1, 1, -72.5, 7.9),
-  (5, 5, 2, 21, DATE '2026-01-01', NULL,              1, 1, -72.5, 7.9);
+  (5, 5, 2, 21, DATE '2026-01-01', NULL,              1, 1, -72.5, 7.9),
+  (6, 6, 1, 11, DATE '2026-01-01', NULL,              1, 1, -72.5, 7.9),
+  (7, 7, 1, 12, DATE '2026-01-01', NULL,              1, 1, -72.5, 7.9);
 
 INSERT INTO programa_inspeccion (prog_id, pred_id, prog_version, prog_vigente_desde, prog_periodo_lectura_dias,
                                  prog_distancia_min_trampas_m)
@@ -121,6 +132,9 @@ LANGUAGE sql AS $$
   RETURNING oper_id $$;
 
 INSERT INTO visita (visi_id, disp_id, oper_id, usua_id, pred_id, visi_t_inicio_obs, visi_t_fin_obs, visi_t_captura) VALUES
+  ('00000000-0000-0000-0000-00000000b000', '00000000-0000-0000-0000-0000000000d1',
+   pg_temp.op('visita', 1, '00000000-0000-0000-0000-00000000b000', 1), 1, 1,
+   '2026-03-05 09:00-05', '2026-03-05 10:00-05', '2026-03-05 10:05-05'),
   ('00000000-0000-0000-0000-00000000b001', '00000000-0000-0000-0000-0000000000d1',
    pg_temp.op('visita', 1, '00000000-0000-0000-0000-00000000b001', 1), 1, 1,
    '2026-03-10 09:00-05', '2026-03-10 10:00-05', '2026-03-10 10:05-05'),
@@ -131,9 +145,39 @@ INSERT INTO visita (visi_id, disp_id, oper_id, usua_id, pred_id, visi_t_inicio_o
    pg_temp.op('visita', 1, '00000000-0000-0000-0000-00000000b003', 1), 1, 2,
    '2026-03-20 09:00-05', '2026-03-20 10:00-05', '2026-03-20 10:05-05');
 INSERT INTO visita_lote (visi_id, lote_id, pred_id) VALUES
+  ('00000000-0000-0000-0000-00000000b000', 11, 1),
   ('00000000-0000-0000-0000-00000000b001', 11, 1),
   ('00000000-0000-0000-0000-00000000b002', 12, 1),
   ('00000000-0000-0000-0000-00000000b003', 21, 2);
+
+-- Lecturas (en orden: la versión 2 exige que exista la 1). Visita, trampa y su ubicación vigente.
+INSERT INTO condicion_trampa (cond_id, cond_descripcion) VALUES (1, 'Buena');
+INSERT INTO lectura_trampa (lect_registro_id, lect_version, visi_id, tram_id, ubic_id, lect_leida, lect_especimenes,
+                            lect_justificacion, cond_id, usua_id, disp_id, oper_id, lect_t_observacion, lect_t_captura,
+                            lect_anulada, lect_motivo_anulacion)
+SELECT v.reg::uuid, v.ver, v.visi::uuid, v.tram, v.ubic, v.leida, v.esp, v.just, 1, 1,
+       '00000000-0000-0000-0000-0000000000d1', pg_temp.op('lectura_trampa', 1, v.reg::uuid, v.ver),
+       v.obs::timestamptz, v.obs::timestamptz + interval '1 minute', v.anulada, v.motivo
+  FROM (VALUES
+    -- V0 (antigua, lote 11): las cuatro trampas leídas; no debe contar
+    (1,  '00000000-0000-0000-0000-00000000c101', 1, '00000000-0000-0000-0000-00000000b000', 1, 2, true, 3, NULL, '2026-03-05 09:10-05', false, NULL),
+    (2,  '00000000-0000-0000-0000-00000000c102', 1, '00000000-0000-0000-0000-00000000b000', 2, 3, true, 1, NULL, '2026-03-05 09:15-05', false, NULL),
+    (3,  '00000000-0000-0000-0000-00000000c103', 1, '00000000-0000-0000-0000-00000000b000', 3, 1, true, 0, NULL, '2026-03-05 09:20-05', false, NULL),
+    (4,  '00000000-0000-0000-0000-00000000c104', 1, '00000000-0000-0000-0000-00000000b000', 6, 6, true, 2, NULL, '2026-03-05 09:25-05', false, NULL),
+    -- V1 (última del lote 11)
+    (5,  '00000000-0000-0000-0000-00000000c201', 1, '00000000-0000-0000-0000-00000000b001', 1, 2, true, 2, NULL, '2026-03-10 09:10-05', false, NULL),
+    (6,  '00000000-0000-0000-0000-00000000c202', 1, '00000000-0000-0000-0000-00000000b001', 1, 2, true, 1, NULL, '2026-03-10 09:40-05', false, NULL),
+    (7,  '00000000-0000-0000-0000-00000000c203', 1, '00000000-0000-0000-0000-00000000b001', 2, 3, true, 0, NULL, '2026-03-10 09:15-05', false, NULL),
+    (8,  '00000000-0000-0000-0000-00000000c203', 2, '00000000-0000-0000-0000-00000000b001', 2, 3, true, 1, NULL, '2026-03-10 09:15-05', false, NULL),
+    (9,  '00000000-0000-0000-0000-00000000c204', 1, '00000000-0000-0000-0000-00000000b001', 3, 1, true, 4, NULL, '2026-03-10 09:20-05', false, NULL),
+    (10, '00000000-0000-0000-0000-00000000c204', 2, '00000000-0000-0000-0000-00000000b001', 3, 1, true, 4, NULL, '2026-03-10 09:20-05', true, 'Lectura duplicada'),
+    (11, '00000000-0000-0000-0000-00000000c205', 1, '00000000-0000-0000-0000-00000000b001', 6, 6, false, NULL, 'Trampa caída', '2026-03-10 09:25-05', false, NULL),
+    -- V2 (última del lote 12): lectura NO leída
+    (12, '00000000-0000-0000-0000-00000000c301', 1, '00000000-0000-0000-0000-00000000b002', 7, 7, false, NULL, 'Trampa caída', '2026-03-15 09:10-05', false, NULL),
+    -- V3 (Bruno, lote 21)
+    (13, '00000000-0000-0000-0000-00000000c401', 1, '00000000-0000-0000-0000-00000000b003', 5, 5, true, 6, NULL, '2026-03-20 09:10-05', false, NULL)
+  ) v(orden, reg, ver, visi, tram, ubic, leida, esp, just, obs, anulada, motivo)
+ ORDER BY v.orden;
 
 INSERT INTO producto_fitosanitario (prof_id, prof_nombre) VALUES (1, 'Cipermetrina');
 INSERT INTO aplicacion_fitosanitaria (apli_registro_id, apli_version, lote_id, prof_id, apli_producto_texto, apli_dosis,
@@ -221,19 +265,19 @@ def consulta(h: SimpleNamespace, bd: str, actor: Actor, metodo: str) -> Any:
     return asyncio.run(_correr())
 
 
-# ------------------------------------------------------------------ cultivo (datos ya implementados)
+# ------------------------------------------------------------------ cultivo
 def test_cultivo_de_ana_con_datos_reales(h: SimpleNamespace, bd: str) -> None:
     datos = consulta(h, bd, ANA, "datos_cultivo")
-    assert [lote.lote_id for lote in datos.lotes] == [11, 12]  # sin el lote dado de baja ni el de Bruno
+    assert [lote.lote_id for lote in datos.lotes] == [11, 12, 14]  # sin el lote dado de baja ni el de Bruno
     assert datos.cultivo == "Durazno"
     assert datos.vigilancia_activa is True  # el lote 11 tiene un periodo abierto
     assert datos.ultima_visita == V2_FIN
     assert datos.ultima_aplicacion == A1_OBS  # la A2 anulada no cuenta; la de Bruno (posterior) tampoco
 
-    lote11, lote12 = datos.lotes
+    lote11, lote12, lote14 = datos.lotes
     assert lote11.lote_descripcion == "Lote 1 · Norte"
     assert lote11.mtd == Decimal("0.3600")  # 9 / (5 × 5), cuatro decimales (decisión del Owner)
-    assert lote11.rango_trampas == "54125-R1-1 a 54125-R1-5"  # solo las vigentes, por número
+    assert lote11.rango_trampas == "54125-R1-1 a 54125-R1-11"  # solo las vigentes, por número (no por texto)
     assert lote11.ultima_visita == V1_FIN
     assert lote11.ultima_aplicacion == A1_OBS
     assert (lote11.cosecha_esperada, lote11.volumen_esperado) == (date(2026, 11, 15), Decimal("850.000"))
@@ -241,10 +285,21 @@ def test_cultivo_de_ana_con_datos_reales(h: SimpleNamespace, bd: str) -> None:
 
     # El MTD más reciente DE ESTE LOTE (periodo 3), truncado: 2/3 = 0,6666 (redondeado sería 0,6667).
     assert lote12.mtd == Decimal("0.6666")
-    assert lote12.rango_trampas is None
+    assert lote12.rango_trampas == "54125-R1-13"
     assert lote12.ultima_visita == V2_FIN
     assert lote12.ultima_aplicacion is None
     assert (lote12.cosecha_esperada, lote12.volumen_esperado) == (None, None)  # su cosecha ya se cerró
+
+    # Lote sin visitas, trampas ni periodos: nada inventado.
+    assert (lote14.mtd, lote14.rango_trampas, lote14.ultima_visita, lote14.concepto) == (
+        None,
+        None,
+        None,
+        None,
+    )
+
+    # Trampas leídas en la última visita DE CADA LOTE: lote 11 -> 2 (V1), lote 12 -> 0 (V2), lote 14 -> 0.
+    assert datos.lotes_revisados == 2
 
 
 def test_cultivo_de_bruno_no_ve_lotes_de_ana(h: SimpleNamespace, bd: str) -> None:
@@ -254,23 +309,33 @@ def test_cultivo_de_bruno_no_ve_lotes_de_ana(h: SimpleNamespace, bd: str) -> Non
     assert datos.vigilancia_activa is False
     assert datos.lotes[0].rango_trampas == "54125-R1-9"
     assert datos.lotes[0].mtd is None
+    assert datos.lotes_revisados == 1  # solo su propia visita; nada de los lotes de Ana
 
 
 def test_productora_sin_lotes(h: SimpleNamespace, bd: str) -> None:
     datos = consulta(h, bd, CARLA, "datos_cultivo")
     assert (datos.lotes, datos.cultivo, datos.vigilancia_activa) == ([], None, False)
-    assert (datos.ultima_visita, datos.ultima_aplicacion) == (None, None)
+    assert (datos.ultima_visita, datos.ultima_aplicacion, datos.lotes_revisados) == (None, None, 0)
 
 
-def test_cultivo_productor_sigue_respondiendo_501(h: SimpleNamespace, bd: str) -> None:
-    with pytest.raises(NoImplementado, match="lotes_revisados"):
-        consulta(h, bd, ANA, "cultivo_productor")
+def test_cultivo_productor_completo_y_conforme_al_contrato(h: SimpleNamespace, bd: str) -> None:
+    cultivo = consulta(h, bd, ANA, "cultivo_productor")
+    assert isinstance(cultivo, e.CultivoProductor)
+    e.CultivoProductor.model_validate(cultivo.model_dump(mode="json"))  # ida y vuelta por el contrato
+    assert cultivo.lotes_revisados == 2
+    assert cultivo.ultimo_mtd is None  # decisión del Owner: el MTD va por lote
+    assert [(lote.lote_id, lote.mtd) for lote in cultivo.lotes] == [
+        (11, Decimal("0.3600")),
+        (12, Decimal("0.6666")),
+        (14, None),
+    ]
+    assert (cultivo.cultivo, cultivo.vigilancia_activa, cultivo.ultima_visita) == ("Durazno", True, V2_FIN)
 
 
 # ------------------------------------------------------------------ inicio del productor
 def test_inicio_de_ana(h: SimpleNamespace, bd: str) -> None:
     inicio = consulta(h, bd, ANA, "inicio_productor")
-    assert (inicio.lotes, inicio.planificaciones_por_responder, inicio.ultima_visita) == (2, 2, V2_FIN)
+    assert (inicio.lotes, inicio.planificaciones_por_responder, inicio.ultima_visita) == (3, 2, V2_FIN)
 
 
 def test_inicio_de_bruno_y_de_carla(h: SimpleNamespace, bd: str) -> None:

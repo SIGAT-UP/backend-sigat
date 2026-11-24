@@ -96,12 +96,18 @@ SELECT r.lote_id, l.lote_descripcion,
 #   cosecha y volumen esperados        -> fn_cosecha_lote_vigente, solo si la cosecha sigue ABIERTA
 #                                         (PW01 «Próxima cosecha»; igual criterio que el resumen del lote)
 #   trampas (rango)                    -> v_trampa_lote_vigente + trampa, ordenadas por número (tram_numero)
+#   trampas_revisadas                  -> decisión del Owner: trampas DISTINTAS (tram_id) con lectura leída
+#                                         (lect_leida) y vigente no anulada (v_lectura_vigente), en la ÚLTIMA
+#                                         VISITA DE ESTE LOTE (la de visi_t_fin_obs más reciente, el mismo
+#                                         criterio que ultima_visita). La lectura pertenece al lote por su
+#                                         ubicación (ubicacion_trampa.lote_id): una visita puede cubrir varios.
 _CULTIVO_LOTES = """
 SELECT a.lote_id, a.lote_descripcion, a.cultivo, a.vigilancia_activa,
        mt.mtd, r.concepto, rl.ultima_visita, rl.ultima_aplicacion,
        CASE WHEN cv.abierta THEN cv.cose_fecha_esperada END AS cosecha_esperada,
        CASE WHEN cv.abierta THEN cv.cose_volumen_esperado END AS volumen_esperado,
-       tr.trampas::int AS trampas, tr.primera_trampa, tr.ultima_trampa
+       tr.trampas::int AS trampas, tr.primera_trampa, tr.ultima_trampa,
+       COALESCE(rv.trampas_revisadas, 0)::int AS trampas_revisadas
   FROM sigat.fn_lote_app(:u) a
   LEFT JOIN sigat.fn_lote_resumen_app(:u) r ON r.lote_id = a.lote_id
   LEFT JOIN sigat.v_resumen_lote rl ON rl.lote_id = a.lote_id
@@ -122,6 +128,22 @@ SELECT a.lote_id, a.lote_descripcion, a.cultivo, a.vigilancia_activa,
          JOIN sigat.trampa t ON t.tram_id = v.tram_id
         WHERE v.lote_id = a.lote_id
   ) tr ON true
+  LEFT JOIN LATERAL (
+       SELECT vl.visi_id
+         FROM sigat.visita_lote vl
+         JOIN sigat.visita v ON v.visi_id = vl.visi_id
+        WHERE vl.lote_id = a.lote_id
+        ORDER BY v.visi_t_fin_obs DESC, v.visi_id DESC
+        LIMIT 1
+  ) uv ON true
+  LEFT JOIN LATERAL (
+       SELECT count(DISTINCT lv.tram_id) AS trampas_revisadas
+         FROM sigat.v_lectura_vigente lv
+         JOIN sigat.ubicacion_trampa u ON u.ubic_id = lv.ubic_id
+        WHERE lv.visi_id = uv.visi_id
+          AND u.lote_id = a.lote_id
+          AND lv.lect_leida
+  ) rv ON true
  ORDER BY a.lote_codigo NULLS LAST, a.lote_id
 """
 

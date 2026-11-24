@@ -1,10 +1,11 @@
-"""GET /api/v1/yo/inicio con rol PRODUCTOR (PW01) y GET /api/v1/productor/cultivo (sigue en 501).
+"""GET /api/v1/yo/inicio con rol PRODUCTOR (PW01) y GET /api/v1/productor/cultivo (PW02).
 
 Comprueba la respuesta contra el modelo del contrato OpenAPI (``InicioResumen``).
 """
 
 import os
 from datetime import UTC, datetime
+from decimal import Decimal
 from unittest.mock import AsyncMock
 
 from fastapi.testclient import TestClient
@@ -20,10 +21,10 @@ from sigat_api.api.fabricas import (
     servicio_sincronizacion,
 )
 from sigat_api.api.v1.esquemas_compuestos import InicioResumen
-from sigat_api.compartido.errores import NoImplementado
 from sigat_api.compartido.tipos import Cliente, RolCodigo
 from sigat_api.config import Configuracion
 from sigat_api.infra.seguridad.tokens import ServicioTokens
+from sigat_api.modules.concepto import esquemas as ec
 
 VISITA = datetime(2026, 10, 8, 14, 20, tzinfo=UTC)
 
@@ -96,10 +97,28 @@ def test_inicio_de_otros_roles_no_calcula_el_bloque_productor(cliente: TestClien
     concepto.ultimo_mtd_visibles.assert_not_called()
 
 
-def test_cultivo_responde_501_mientras_falte_lotes_revisados(cliente: TestClient) -> None:
+def test_cultivo_responde_200_con_el_contrato(cliente: TestClient) -> None:
     concepto = AsyncMock()
-    concepto.cultivo_productor.side_effect = NoImplementado(
-        "Cultivo del productor: falta la definición oficial de lotes_revisados (pendiente del Owner)"
+    concepto.cultivo_productor.return_value = ec.CultivoProductor(
+        cultivo="Durazno",
+        vigilancia_activa=True,
+        lotes_revisados=2,
+        ultima_visita=VISITA,
+        ultimo_mtd=None,
+        ultima_aplicacion=None,
+        lotes=[
+            ec.LoteCultivo(
+                lote_id=11,
+                lote_descripcion="Lote 1 · Norte",
+                mtd=Decimal("0.3600"),
+                rango_trampas="54125-R1-1 a 54125-R1-5",
+                ultima_visita=VISITA,
+                ultima_aplicacion=None,
+                cosecha_esperada=None,
+                volumen_esperado=None,
+                concepto=None,
+            )
+        ],
     )
     _sustituir(cliente, concepto)
 
@@ -107,8 +126,13 @@ def test_cultivo_responde_501_mientras_falte_lotes_revisados(cliente: TestClient
         "/api/v1/productor/cultivo", headers={"Authorization": f"Bearer {_token(RolCodigo.PRODUCTOR, 7)}"}
     )
 
-    assert r.status_code == 501
-    assert r.headers["content-type"].startswith("application/problem+json")
+    assert r.status_code == 200
+    datos = r.json()
+    ec.CultivoProductor.model_validate(datos)  # cumple el contrato
+    assert (datos["lotes_revisados"], datos["ultimo_mtd"], datos["vigilancia_activa"]) == (2, None, True)
+    assert [(lote["lote_id"], lote["mtd"]) for lote in datos["lotes"]] == [(11, "0.3600")]
+    actor = concepto.cultivo_productor.await_args.args[0]
+    assert (actor.usua_id, actor.rol) == (7, RolCodigo.PRODUCTOR)  # siempre el del token
 
 
 def test_cultivo_exige_permiso_de_productor(cliente: TestClient) -> None:
