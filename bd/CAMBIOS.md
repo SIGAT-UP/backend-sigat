@@ -203,6 +203,18 @@ Ejecuta `bd/sql/17_vistas_informe_local.sql`, también incluido en `00_instalar_
 - Las vistas **no** son un mecanismo de autorización: devuelven todas las filas. El backend debe consultar solo con el filtro del usuario del token.
 - `downgrade` elimina las cuatro vistas y restaura la función sin la guarda (cuerpo de `04_funciones.sql` de la revisión 0001).
 
+### Revisión `0015` — Reglas del MTD: truncamiento y escenario excluyente
+
+Ejecuta `bd/sql/24_funciones_mtd_escenario.sql`, también incluido en `00_instalar_todo.sql`. **Solo agrega** dos funciones puras; no crea ni modifica tablas, columnas, restricciones, índices, vistas ni datos. Es idempotente (`CREATE OR REPLACE`).
+
+Aplica las decisiones del Owner del 2026-11-24:
+
+- `fn_mtd_truncado(moscas, trampas, dias)`: MTD = moscas ÷ (trampas × días) con **cuatro decimales por truncamiento**. Se calcula desde los componentes guardados y no desde `indice_mtd.indi_valor`, que es una columna generada con `round(…, 6)`: truncar un valor ya redondeado podría cambiar el último dígito. Si trampas × días = 0, devuelve NULL.
+- `fn_escenario_mtd(mtd)`: escenario de trampeo con **intervalos excluyentes**, con las desigualdades de la ET §2.1.1 sobre el catálogo `escenario_trampeo`. MTD = 0 → el escenario [0, 0]; si MTD > 0, desde < MTD ≤ hasta (hasta nulo = sin techo). Con el catálogo provisional (P-02): 0 → Exclusión; hasta 0,1 → Erradicación; más de 0,1 y hasta 1,0 → Supresión (1,0 es Supresión); más de 1,0 → Área infestada. Si el catálogo no deja exactamente un escenario, devuelve NULL.
+- **No** calcula D ni escribe `indice_mtd`. Los límites de D (días calendario: ¿se cuentan ambos extremos?) siguen pendientes del Owner (CT-05), y el motor que guarda `indice_mtd` pertenece a los módulos de registro y sincronización.
+- **No** cambia `v_mtd_por_lote_escenario` (revisión 0008), que sigue mostrando `indi_valor` y el escenario guardado en `indice_mtd.esce_id`. Adoptar estas funciones en esa vista queda propuesto a su responsable.
+- `downgrade` elimina solo las dos funciones.
+
 ### Revisión `0014` — Ampliación de `v_planificacion` (F4/F5)
 
 Ejecuta `bd/sql/23_ampliacion_v_planificacion.sql`, también incluido en `00_instalar_todo.sql`. Reemplaza `v_planificacion` (ET §3.2.8, pantallas PW07a–PW07e y P01-P) **conservando sus 24 columnas en el mismo orden** y agregando siete al final; no crea ni modifica tablas ni datos. Es idempotente (`CREATE OR REPLACE`).
