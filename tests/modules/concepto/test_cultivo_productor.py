@@ -157,8 +157,8 @@ def _servicio(repo: RepoFalso) -> ServicioConcepto:
 async def test_cultivo_productor_completo() -> None:
     repo = RepoFalso(
         [
-            _fila(11, mtd=Decimal("0.3600"), trampas_revisadas=2, vigilancia_activa=True, ultima_visita=T2),
-            _fila(12, mtd=Decimal("0.6666"), trampas_revisadas=0, ultima_visita=T1),
+            _fila(11, mtd=Decimal("0.360000"), trampas_revisadas=2, vigilancia_activa=True, ultima_visita=T2),
+            _fila(12, mtd=Decimal("0.666667"), trampas_revisadas=0, ultima_visita=T1),
         ]
     )
     cultivo = await _servicio(repo).cultivo_productor(ANA)
@@ -166,9 +166,11 @@ async def test_cultivo_productor_completo() -> None:
     assert cultivo.lotes_revisados == 2
     assert cultivo.ultimo_mtd is None  # decisión del Owner: el MTD va por lote
     assert [(lote.lote_id, lote.mtd) for lote in cultivo.lotes] == [
-        (11, Decimal("0.3600")),
-        (12, Decimal("0.6666")),
+        (11, Decimal("0.360000")),
+        (12, Decimal("0.666667")),
     ]
+    # El servicio no reescala ni redondea: entrega el valor oficial de 6 decimales tal cual.
+    assert [str(lote.mtd) for lote in cultivo.lotes] == ["0.360000", "0.666667"]
     assert (cultivo.vigilancia_activa, cultivo.ultima_visita, cultivo.cultivo) == (True, T1, "Durazno")
 
 

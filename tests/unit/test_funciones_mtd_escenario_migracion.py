@@ -1,4 +1,4 @@
-"""Migración 0015 (reglas del MTD: truncamiento y escenario excluyente): coherencia sin base de datos."""
+"""Migración 0015 (escenario excluyente del MTD): coherencia sin base de datos."""
 
 import importlib.util
 import re
@@ -53,32 +53,21 @@ def test_instalacion_por_psql_incluye_el_archivo_despues_de_las_vistas_de_inform
     )
 
 
-def test_el_sql_solo_agrega_las_tres_funciones() -> None:
+def test_el_sql_solo_agrega_la_funcion_de_escenario() -> None:
     texto = re.sub(r"--.*", "", ARCHIVO_SQL.read_text(encoding="utf-8"))
     fuera = re.sub(r"\$\$.*?\$\$", "$$", texto, flags=re.S)
-    assert re.findall(r"CREATE OR REPLACE FUNCTION (sigat\.\w+)", fuera) == [
-        "sigat.fn_dias_exposicion",
-        "sigat.fn_mtd_truncado",
-        "sigat.fn_escenario_mtd",
-    ]
+    assert re.findall(r"CREATE OR REPLACE FUNCTION (sigat\.\w+)", fuera) == ["sigat.fn_escenario_mtd"]
     assert not re.search(
         r"\b(DROP|ALTER|TRUNCATE|CREATE\s+(?:TABLE|INDEX|UNIQUE|OR\s+REPLACE\s+VIEW))\b", fuera
     )
     assert not re.search(r"\bINSERT\s+INTO\b|\bUPDATE\s+[\w.\"]+\s+SET\b|\bDELETE\s+FROM\b", texto, re.I)
 
 
-def test_trunca_y_no_redondea() -> None:
-    """Decisión del Owner: cuatro decimales por truncamiento, desde los componentes (no desde indi_valor)."""
-    texto = ARCHIVO_SQL.read_text(encoding="utf-8")
-    cuerpo = texto.split("FUNCTION sigat.fn_mtd_truncado", 1)[1].split("$$", 2)[1]
-    assert "trunc(" in cuerpo
-    assert "round(" not in cuerpo
-    assert "indi_valor" not in cuerpo
-
-
-def test_d_es_la_diferencia_de_fechas_sin_sumar_uno() -> None:
-    """Decisión del Owner: del 1 al 7 de marzo son 6 días (D = peri_fin - peri_inicio)."""
-    texto = ARCHIVO_SQL.read_text(encoding="utf-8")
-    cuerpo = texto.split("FUNCTION sigat.fn_dias_exposicion", 1)[1].split("$$", 2)[1]
-    assert "p_fin - p_inicio" in cuerpo
-    assert "+ 1" not in cuerpo
+def test_no_redefine_la_precision_ni_los_dias_del_mtd() -> None:
+    """Regla institucional fusionada: indi_valor = round(…, 6) y D del motor. Esta revisión no agrega una
+    segunda precisión (truncamiento a 4 decimales) ni otra definición de D."""
+    codigo = re.sub(r"--.*", "", ARCHIVO_SQL.read_text(encoding="utf-8"))
+    assert "fn_mtd_truncado" not in codigo
+    assert "fn_dias_exposicion" not in codigo
+    assert "trunc(" not in codigo
+    assert "round(" not in codigo

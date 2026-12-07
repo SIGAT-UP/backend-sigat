@@ -4,7 +4,8 @@ Requiere ``SIGAT_DB_URL_PRUEBAS`` (ver ``conftest.py``). Usa una base TEMPORAL q
 
 Flujo probado, sin modificar ningún módulo: lecturas oficiales leídas -> ``MotorMtd.recalcular_periodo``
 (registro, PR #31) escribe ``indice_mtd`` -> ``ServicioConcepto.reemitir`` (concepto, PR #26) emite el
-concepto -> el cultivo del productor muestra el MTD por lote truncado y ``fn_escenario_mtd`` lo clasifica.
+concepto -> el cultivo del productor muestra el MTD OFICIAL por lote (``indice_mtd.indi_valor``, 6 decimales,
+el mismo valor que el motor compara con el umbral) y ``fn_escenario_mtd`` lo clasifica.
 
 Umbral de exportación del ICA = 0,2 (decisión del Owner). Es un dato del programa de inspección
 (``programa_inspeccion.prog_umbral_exportacion_mtd``), no una constante del código. El contraste lo hace el
@@ -161,14 +162,13 @@ def bd(h: SimpleNamespace) -> Iterator[str]:
 RESULTADO = """
 SELECT p.lote_id, m.indi_moscas, m.indi_trampas, m.indi_dias_exposicion, m.indi_umbral_aplicado,
        m.indi_resultado_contraste,
-       sigat.fn_mtd_truncado(m.indi_moscas, m.indi_trampas, m.indi_dias_exposicion) AS mtd,
+       m.indi_valor AS mtd,
        e.esce_descripcion AS escenario,
        (SELECT c.conc_resultado FROM sigat.v_concepto_vigente c WHERE c.peri_id = p.peri_id) AS concepto
   FROM sigat.periodo_trampeo p
   JOIN sigat.v_mtd_vigente m ON m.peri_id = p.peri_id AND m.espm_id IS NULL
   LEFT JOIN sigat.escenario_trampeo e
-         ON e.esce_id = sigat.fn_escenario_mtd(sigat.fn_mtd_truncado(m.indi_moscas, m.indi_trampas,
-                                                                      m.indi_dias_exposicion))
+         ON e.esce_id = sigat.fn_escenario_mtd(m.indi_valor)
  ORDER BY p.lote_id
 """
 
@@ -181,21 +181,21 @@ def test_hu03_lecturas_reales_dan_036_supresion_y_no_apto(h: SimpleNamespace, bd
     moscas, trampas, dias, umbral, contraste, mtd, escenario, concepto = _resultados(h, bd)[11]
     assert (moscas, trampas, dias) == (9, 5, Decimal("5.000"))  # M, T y D calculados por el motor
     assert umbral == Decimal("0.2000")  # el del programa del periodo
-    assert mtd == Decimal("0.3600")
+    assert str(mtd) == "0.360000"  # valor oficial, 6 decimales
     assert escenario == "Supresión"  # escenario fitosanitario (0,1 < MTD <= 1,0)
     assert (contraste, concepto) == ("igual_o_superior_umbral", "no_apto")  # aptitud: 0,36 >= 0,2
 
 
 def test_mtd_igual_al_umbral_es_no_apto(h: SimpleNamespace, bd: str) -> None:
     _, _, _, _, contraste, mtd, escenario, concepto = _resultados(h, bd)[12]
-    assert mtd == Decimal("0.2000")
+    assert str(mtd) == "0.200000"  # igual al umbral: el motor compara este mismo valor
     assert escenario == "Supresión"
     assert (contraste, concepto) == ("igual_o_superior_umbral", "no_apto")
 
 
 def test_mtd_por_debajo_del_umbral_es_apto(h: SimpleNamespace, bd: str) -> None:
     _, _, _, _, contraste, mtd, escenario, concepto = _resultados(h, bd)[13]
-    assert mtd == Decimal("0.1600")
+    assert str(mtd) == "0.160000"
     assert escenario == "Supresión"  # el umbral de exportación NO es un límite de escenario
     assert (contraste, concepto) == ("por_debajo_umbral", "apto")
 
@@ -214,9 +214,12 @@ def test_el_cultivo_del_productor_muestra_el_mtd_de_cada_lote(h: SimpleNamespace
 
     cultivo = asyncio.run(_cultivo())
     assert [(lote.lote_id, lote.mtd, lote.concepto) for lote in cultivo.lotes] == [
-        (11, Decimal("0.3600"), "no_apto"),
-        (12, Decimal("0.2000"), "no_apto"),
-        (13, Decimal("0.1600"), "apto"),
+        (11, Decimal("0.360000"), "no_apto"),
+        (12, Decimal("0.200000"), "no_apto"),
+        (13, Decimal("0.160000"), "apto"),
     ]
+    # El MTD que ve el productor es EXACTAMENTE el valor con el que se decidió la aptitud.
+    oficiales = {f[0]: f[6] for f in h.consulta(bd, RESULTADO)}
+    assert {lote.lote_id: lote.mtd for lote in cultivo.lotes} == oficiales
     assert cultivo.ultimo_mtd is None  # decisión del Owner: el MTD va por lote
     assert cultivo.lotes_revisados == 15  # 5 trampas leídas en la última visita de cada lote

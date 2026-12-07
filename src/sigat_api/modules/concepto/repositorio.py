@@ -89,8 +89,10 @@ SELECT r.lote_id, l.lote_descripcion,
 # Todo sale de funciones ya filtradas por usuario (fn_lotes_visibles) o de vistas por lote:
 #   cultivo / vigilancia_activa        -> fn_lote_app (especie del lote; periodo de trampeo abierto)
 #   mtd                                -> MTD del periodo más reciente DE CADA LOTE (fn_mtd_serie_lote,
-#                                         decisión del Owner), con 4 decimales por truncamiento
-#                                         (fn_mtd_truncado, revisión 0011). Nunca un MTD entre lotes.
+#                                         decisión del Owner), con la precisión INSTITUCIONAL: el valor
+#                                         oficial indice_mtd.indi_valor (6 decimales), el mismo que el motor
+#                                         compara con el umbral para emitir el concepto. Nunca un MTD
+#                                         entre lotes ni una segunda precisión.
 #   concepto                           -> fn_lote_resumen_app
 #   ultima_visita / ultima_aplicacion  -> v_resumen_lote (max visi_t_fin_obs / apli_t_observacion vigente)
 #   cosecha y volumen esperados        -> fn_cosecha_lote_vigente, solo si la cosecha sigue ABIERTA
@@ -113,7 +115,7 @@ SELECT a.lote_id, a.lote_descripcion, a.cultivo, a.vigilancia_activa,
   LEFT JOIN sigat.v_resumen_lote rl ON rl.lote_id = a.lote_id
   LEFT JOIN sigat.fn_cosecha_lote_vigente(:u) cv ON cv.lote_id = a.lote_id
   LEFT JOIN LATERAL (
-       SELECT sigat.fn_mtd_truncado(s.indi_moscas, s.indi_trampas, s.indi_dias_exposicion) AS mtd
+       SELECT s.mtd
          FROM sigat.fn_mtd_serie_lote(:u) s
         WHERE s.lote_id = a.lote_id
         ORDER BY s.peri_fin DESC, s.peri_id DESC

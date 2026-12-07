@@ -203,19 +203,16 @@ Ejecuta `bd/sql/17_vistas_informe_local.sql`, también incluido en `00_instalar_
 - Las vistas **no** son un mecanismo de autorización: devuelven todas las filas. El backend debe consultar solo con el filtro del usuario del token.
 - `downgrade` elimina las cuatro vistas y restaura la función sin la guarda (cuerpo de `04_funciones.sql` de la revisión 0001).
 
-### Revisión `0015` — Reglas del MTD: días, truncamiento y escenario excluyente
+### Revisión `0015` — Escenario de trampeo excluyente para un valor de MTD
 
-Ejecuta `bd/sql/24_funciones_mtd_escenario.sql`, también incluido en `00_instalar_todo.sql`. **Solo agrega** tres funciones puras; no crea ni modifica tablas, columnas, restricciones, índices, vistas ni datos. Es idempotente (`CREATE OR REPLACE`).
+Ejecuta `bd/sql/24_funciones_mtd_escenario.sql`, también incluido en `00_instalar_todo.sql`. **Solo agrega** la función pura `fn_escenario_mtd`; no crea ni modifica tablas, columnas, restricciones, índices, vistas ni datos. Es idempotente (`CREATE OR REPLACE`).
 
-Aplica las decisiones del Owner del 2026-11-24:
-
-- `fn_dias_exposicion(inicio, fin)`: D en **días calendario como diferencia de fechas**, `peri_fin − peri_inicio` sin sumar 1 (del 1 al 7 de marzo = 6 días). Devuelve NULL si falta una fecha o si el fin es anterior al inicio (la tabla ya lo impide con `periodo_trampeo_rango_valido`). Un periodo de un solo día da D = 0 y, por tanto, no hay MTD.
-- `fn_mtd_truncado(moscas, trampas, dias)`: MTD = moscas ÷ (trampas × días) con **cuatro decimales por truncamiento**. Se calcula desde los componentes guardados y no desde `indice_mtd.indi_valor`, que es una columna generada con `round(…, 6)`: truncar un valor ya redondeado podría cambiar el último dígito. Si trampas × días = 0, devuelve NULL.
-- `fn_escenario_mtd(mtd)`: escenario de trampeo con **intervalos excluyentes**, con las desigualdades de la ET §2.1.1 sobre el catálogo `escenario_trampeo`. MTD = 0 → el escenario [0, 0]; si MTD > 0, desde < MTD ≤ hasta (hasta nulo = sin techo). Con el catálogo provisional (P-02): 0 → Exclusión; hasta 0,1 → Erradicación; más de 0,1 y hasta 1,0 → Supresión (1,0 es Supresión); más de 1,0 → Área infestada. Si el catálogo no deja exactamente un escenario, devuelve NULL.
-- **No** escribe `indice_mtd` ni define qué lecturas y trampas entran en M y T: eso corresponde al motor de los módulos de registro y sincronización.
-- **Pendiente de coordinar con el motor** (`registro/mtd.py`, revisión 0011 de develop): el motor guarda `indi_dias_exposicion` como el **promedio de los intervalos entre lecturas** y `indi_valor` redondeado a 6 decimales; no usa todavía `fn_dias_exposicion` (D = `peri_fin − peri_inicio`, decisión del Owner) ni asigna `esce_id`. Estas funciones no cambian el motor; quedan listas para que su responsable las adopte.
-- **No** cambia `v_mtd_por_lote_escenario` (revisión 0008), que sigue mostrando `indi_valor` y el escenario guardado en `indice_mtd.esce_id`. Adoptar estas funciones en esa vista queda propuesto a su responsable.
-- `downgrade` elimina solo las tres funciones.
+- **Precisión del MTD: la institucional, ya fusionada en develop.** `indice_mtd.indi_valor` es `numeric(14,6)` generada con `round(moscas / (trampas × D), 6)`, y el motor (`registro/mtd.py`) calcula el mismo valor con `ROUND_HALF_UP` a 6 decimales, lo compara con el umbral del programa (`valor >= umbral` → `no_apto`) y toma D como el promedio de los intervalos entre lecturas. Esta revisión no redefine ni la precisión ni D.
+- Las versiones anteriores de esta revisión (nunca publicadas) agregaban `fn_mtd_truncado` (cuatro decimales por truncamiento) y `fn_dias_exposicion` (D = `peri_fin − peri_inicio`). Se retiraron para no introducir una segunda precisión ni una segunda definición de D incompatibles con la oficial. `GET /productor/cultivo` muestra por lote el valor oficial `indi_valor`, el mismo con el que se emite el concepto.
+- `fn_escenario_mtd(mtd)`: escenario de trampeo con **intervalos excluyentes** (decisión del Owner del 2026-11-24), con las desigualdades de la ET §2.1.1 sobre el catálogo `escenario_trampeo`. MTD = 0 → el escenario [0, 0]; si MTD > 0, desde < MTD ≤ hasta (hasta nulo = sin techo). Con el catálogo provisional (P-02): 0 → Exclusión; hasta 0,1 → Erradicación; más de 0,1 y hasta 1,0 → Supresión (1,0 es Supresión); más de 1,0 → Área infestada. Si el catálogo no deja exactamente un escenario, devuelve NULL. Se aplica al valor oficial de 6 decimales.
+- **No** escribe `indice_mtd.esce_id`. Hoy ningún código de develop lo asigna, por eso `ResumenLote.escenario` y la serie del MTD devuelven `escenario: null`. Asignarlo al guardar el índice corresponde al motor del MTD (módulo registro); esta función queda disponible para hacerlo.
+- **No** cambia `v_mtd_por_lote_escenario` (revisión 0008), que sigue mostrando `indi_valor` y el escenario guardado en `indice_mtd.esce_id`.
+- `downgrade` elimina la función (y, si existieran en una base de desarrollo creada con la versión anterior, las dos funciones retiradas).
 
 ### Revisión `0014` — Ampliación de `v_planificacion` (F4/F5)
 

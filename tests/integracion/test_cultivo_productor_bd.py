@@ -13,7 +13,7 @@ Escenario:
     veces (cuenta 1), T2 corregida y leída (cuenta 1), T3 anulada en su v2 (no cuenta), T6 no leída (no
     cuenta) -> 2 trampas revisadas.
   - Lote 12 (Durazno): dos periodos cerrados con MTD: el antiguo 1 / (10 × 1) = 0,1 y el más reciente
-    2 / (3 × 1) = 0,6666… (truncado a 0,6666, no redondeado a 0,6667); trampa 54125-R1-13; visita V2 (la
+    2 / (3 × 1) = 0,6666… -> valor oficial indi_valor = round(…, 6) = 0,666667 (precisión institucional); trampa 54125-R1-13; visita V2 (la
     más reciente de Ana) con su única lectura NO leída -> 0 trampas revisadas; cosecha ya cerrada.
   - Lote 14 (Durazno): sin visitas ni trampas -> aporta 0.
   - Lote 13: dado de baja -> nunca aparece.
@@ -276,15 +276,16 @@ def test_cultivo_de_ana_con_datos_reales(h: SimpleNamespace, bd: str) -> None:
 
     lote11, lote12, lote14 = datos.lotes
     assert lote11.lote_descripcion == "Lote 1 · Norte"
-    assert lote11.mtd == Decimal("0.3600")  # 9 / (5 × 5), cuatro decimales (decisión del Owner)
+    assert lote11.mtd == Decimal("0.360000")  # 9 / (5 × 5): valor oficial indi_valor, 6 decimales
     assert lote11.rango_trampas == "54125-R1-1 a 54125-R1-11"  # solo las vigentes, por número (no por texto)
     assert lote11.ultima_visita == V1_FIN
     assert lote11.ultima_aplicacion == A1_OBS
     assert (lote11.cosecha_esperada, lote11.volumen_esperado) == (date(2026, 11, 15), Decimal("850.000"))
     assert lote11.concepto is None  # sin concepto emitido: no se inventa
 
-    # El MTD más reciente DE ESTE LOTE (periodo 3), truncado: 2/3 = 0,6666 (redondeado sería 0,6667).
-    assert lote12.mtd == Decimal("0.6666")
+    # El MTD más reciente DE ESTE LOTE (periodo 3) con la precisión institucional: round(2/3, 6).
+    assert lote12.mtd == Decimal("0.666667")
+    assert str(lote12.mtd) == "0.666667"  # ni truncado a 4 (0,6666) ni con otra escala
     assert lote12.rango_trampas == "54125-R1-13"
     assert lote12.ultima_visita == V2_FIN
     assert lote12.ultima_aplicacion is None
@@ -325,8 +326,8 @@ def test_cultivo_productor_completo_y_conforme_al_contrato(h: SimpleNamespace, b
     assert cultivo.lotes_revisados == 2
     assert cultivo.ultimo_mtd is None  # decisión del Owner: el MTD va por lote
     assert [(lote.lote_id, lote.mtd) for lote in cultivo.lotes] == [
-        (11, Decimal("0.3600")),
-        (12, Decimal("0.6666")),
+        (11, Decimal("0.360000")),
+        (12, Decimal("0.666667")),
         (14, None),
     ]
     assert (cultivo.cultivo, cultivo.vigilancia_activa, cultivo.ultima_visita) == ("Durazno", True, V2_FIN)
