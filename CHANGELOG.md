@@ -7,6 +7,13 @@ Los comentarios inline del código solo documentan el *por qué* inmediato de un
 (SQLSTATE, regla de BD, decisión de seguridad). La rationale de nivel sprint y los
 pendientes viven aquí, no en el código.
 
+## Sprint 5 · Cultivo del productor y precisión institucional del MTD
+
+- `GET /productor/cultivo` deja de responder 501. `lotes_revisados` sigue la decisión del Owner: trampas distintas con lectura leída y vigente en la última visita de cada lote, sumadas entre los lotes. `ultimo_mtd` va en nulo: el MTD se presenta por lote.
+- El MTD de cada lote es el valor oficial `indice_mtd.indi_valor` (6 decimales, `round(…, 6)`) del periodo más reciente, el mismo que el motor compara con el umbral del programa para emitir el concepto. No se agrega otra precisión.
+- Revisión `0015`: solo agrega `fn_escenario_mtd` (escenarios excluyentes sobre `escenario_trampeo`). No escribe `indice_mtd.esce_id`; asignarlo corresponde al motor del MTD. Detalle en `bd/CAMBIOS.md`.
+- Pruebas contra PostgreSQL: HU-03 con lecturas reales y umbral 0,2, `fn_planificacion_valida`, idempotencia de `operacion_sync` (207), catálogos que consume el portal Productor y escenario excluyente.
+
 ## Sprint 4 · Captura por especie y MTD
 
 - Las lecturas admiten un desglose opcional de conteos positivos; las especies repetidas se suman y una corrección conserva una nueva versión del desglose.
