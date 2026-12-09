@@ -203,6 +203,17 @@ Ejecuta `bd/sql/17_vistas_informe_local.sql`, también incluido en `00_instalar_
 - Las vistas **no** son un mecanismo de autorización: devuelven todas las filas. El backend debe consultar solo con el filtro del usuario del token.
 - `downgrade` elimina las cuatro vistas y restaura la función sin la guarda (cuerpo de `04_funciones.sql` de la revisión 0001).
 
+### Revisión `0015` — Escenario de trampeo excluyente para un valor de MTD
+
+Ejecuta `bd/sql/24_funciones_mtd_escenario.sql`, también incluido en `00_instalar_todo.sql`. **Solo agrega** la función pura `fn_escenario_mtd`; no crea ni modifica tablas, columnas, restricciones, índices, vistas ni datos. Es idempotente (`CREATE OR REPLACE`).
+
+- **Precisión del MTD: la institucional, ya fusionada en develop.** `indice_mtd.indi_valor` es `numeric(14,6)` generada con `round(moscas / (trampas × D), 6)`, y el motor (`registro/mtd.py`) calcula el mismo valor con `ROUND_HALF_UP` a 6 decimales, lo compara con el umbral del programa (`valor >= umbral` → `no_apto`) y toma D como el promedio de los intervalos entre lecturas. Esta revisión no redefine ni la precisión ni D.
+- Las versiones anteriores de esta revisión (nunca publicadas) agregaban `fn_mtd_truncado` (cuatro decimales por truncamiento) y `fn_dias_exposicion` (D = `peri_fin − peri_inicio`). Se retiraron para no introducir una segunda precisión ni una segunda definición de D incompatibles con la oficial. `GET /productor/cultivo` muestra por lote el valor oficial `indi_valor`, el mismo con el que se emite el concepto.
+- `fn_escenario_mtd(mtd)`: escenario de trampeo con **intervalos excluyentes** (decisión del Owner del 2026-11-24), con las desigualdades de la ET §2.1.1 sobre el catálogo `escenario_trampeo`. MTD = 0 → el escenario [0, 0]; si MTD > 0, desde < MTD ≤ hasta (hasta nulo = sin techo). Con el catálogo provisional (P-02): 0 → Exclusión; hasta 0,1 → Erradicación; más de 0,1 y hasta 1,0 → Supresión (1,0 es Supresión); más de 1,0 → Área infestada. Si el catálogo no deja exactamente un escenario, devuelve NULL. Se aplica al valor oficial de 6 decimales.
+- **No** escribe `indice_mtd.esce_id`. Hoy ningún código de develop lo asigna, por eso `ResumenLote.escenario` y la serie del MTD devuelven `escenario: null`. Asignarlo al guardar el índice corresponde al motor del MTD (módulo registro); esta función queda disponible para hacerlo.
+- **No** cambia `v_mtd_por_lote_escenario` (revisión 0008), que sigue mostrando `indi_valor` y el escenario guardado en `indice_mtd.esce_id`.
+- `downgrade` elimina la función (y, si existieran en una base de desarrollo creada con la versión anterior, las dos funciones retiradas).
+
 ### Revisión `0014` — Ampliación de `v_planificacion` (F4/F5)
 
 Ejecuta `bd/sql/23_ampliacion_v_planificacion.sql`, también incluido en `00_instalar_todo.sql`. Reemplaza `v_planificacion` (ET §3.2.8, pantallas PW07a–PW07e y P01-P) **conservando sus 24 columnas en el mismo orden** y agregando siete al final; no crea ni modifica tablas ni datos. Es idempotente (`CREATE OR REPLACE`).

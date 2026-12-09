@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
 
-from sigat_api.compartido.errores import NoEncontrado, NoImplementado, ReglaNegocio
+from sigat_api.compartido.errores import NoEncontrado, ReglaNegocio
 from sigat_api.compartido.tipos import Actor, ResultadoConcepto, ResultadoContraste
 from sigat_api.modules.concepto import esquemas as e
 from sigat_api.modules.concepto.repositorio import RepositorioConcepto
@@ -70,11 +70,12 @@ def revision_pendiente(visitas_por_revisar: int) -> str | None:
 
 @dataclass(frozen=True, slots=True)
 class DatosCultivo:
-    """Todo ``CultivoProductor`` salvo ``lotes_revisados`` (sin definición) y ``ultimo_mtd`` (sin
-    criterio para elegir un MTD entre varios lotes): ambos pendientes del Owner."""
+    """Datos de ``CultivoProductor``. ``ultimo_mtd`` no está: el Owner decidió que el MTD se presenta por
+    lote (``lotes[].mtd``), no uno general entre los lotes."""
 
     cultivo: str | None
     vigilancia_activa: bool
+    lotes_revisados: int
     ultima_visita: datetime | None
     ultima_aplicacion: datetime | None
     lotes: list[e.LoteCultivo]
@@ -111,7 +112,10 @@ def datos_cultivo(filas: list[dict[str, Any]]) -> DatosCultivo:
     * ``vigilancia_activa``: ``True`` si ALGÚN lote tiene periodo de trampeo abierto (definición por lote
       de ``v_lote_app``). La agregación «alguno» es una interpretación PROVISIONAL, pendiente de
       confirmación del Owner.
-    * ``ultima_visita`` / ``ultima_aplicacion``: la más reciente entre los lotes (PW01: ``max``)."""
+    * ``ultima_visita`` / ``ultima_aplicacion``: la más reciente entre los lotes (PW01: ``max``).
+    * ``lotes_revisados`` (decisión del Owner; el nombre del contrato se conserva aunque cuenta
+      TRAMPAS): suma, sobre los lotes, de las trampas distintas con lectura leída y no anulada en la
+      última visita DE CADA LOTE. Un lote sin visitas o sin lecturas leídas aporta 0."""
     lotes = [
         e.LoteCultivo(
             lote_id=f["lote_id"],
@@ -130,19 +134,20 @@ def datos_cultivo(filas: list[dict[str, Any]]) -> DatosCultivo:
     return DatosCultivo(
         cultivo=especies.pop() if len(especies) == 1 else None,
         vigilancia_activa=any(bool(f["vigilancia_activa"]) for f in filas),
+        lotes_revisados=sum(int(f["trampas_revisadas"] or 0) for f in filas),
         ultima_visita=_mas_reciente([lote.ultima_visita for lote in lotes]),
         ultima_aplicacion=_mas_reciente([lote.ultima_aplicacion for lote in lotes]),
         lotes=lotes,
     )
 
 
-def armar_cultivo(datos: DatosCultivo, lotes_revisados: int) -> e.CultivoProductor:
-    """``CultivoProductor`` completo. ``ultimo_mtd`` va en ``None``: el MTD de cada lote viaja en
-    ``lotes[].mtd`` y no hay criterio aprobado para elegir uno solo."""
+def armar_cultivo(datos: DatosCultivo) -> e.CultivoProductor:
+    """``CultivoProductor`` completo. ``ultimo_mtd`` va en ``None`` por decisión del Owner: el MTD más
+    reciente se presenta por cada lote (``lotes[].mtd``), nunca uno general entre lotes."""
     return e.CultivoProductor(
         cultivo=datos.cultivo,
         vigilancia_activa=datos.vigilancia_activa,
-        lotes_revisados=lotes_revisados,
+        lotes_revisados=datos.lotes_revisados,
         ultima_visita=datos.ultima_visita,
         ultimo_mtd=None,
         ultima_aplicacion=datos.ultima_aplicacion,
@@ -283,17 +288,14 @@ class ServicioConcepto:
         return datos_cultivo(await self._repo.cultivo_lotes(actor.usua_id))
 
     async def cultivo_productor(self, actor: Actor) -> e.CultivoProductor:
-        """GET /productor/cultivo. Sigue respondiendo 501: ``lotes_revisados`` es obligatorio en el
-        contrato y no tiene definición (informe de consumo §9.1.3 y §9.4: el rótulo es erróneo, el
-        valor sería ``count(lectura_trampa)`` y no se define su alcance). Pendiente del Owner.
-        Cuando se defina: ``armar_cultivo(await self.datos_cultivo(actor), lotes_revisados)``."""
-        raise NoImplementado(
-            "Cultivo del productor: falta la definición oficial de lotes_revisados (pendiente del Owner)"
-        )
+        """GET /productor/cultivo (PW01/PW02): solo los lotes activos y visibles del actor. Cada lote trae
+        su propio MTD más reciente; ``ultimo_mtd`` va en ``None`` (decisión del Owner) y
+        ``vigilancia_activa`` usa el criterio provisional «algún lote con periodo abierto»."""
+        return armar_cultivo(await self.datos_cultivo(actor))
 
     async def inicio_productor(self, actor: Actor) -> InicioProductorDatos:
-        """Bloque ``productor`` de GET /yo/inicio (PW01). ``ultimo_mtd`` no se incluye: no hay un
-        criterio aprobado para elegir un MTD entre varios lotes (pendiente del Owner)."""
+        """Bloque ``productor`` de GET /yo/inicio (PW01). ``ultimo_mtd`` no se incluye: el Owner decidió
+        que el MTD se presenta por cada lote, no uno general entre los lotes del productor."""
         datos = await self.datos_cultivo(actor)
         return InicioProductorDatos(
             lotes=len(datos.lotes),
