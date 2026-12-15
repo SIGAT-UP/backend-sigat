@@ -88,21 +88,39 @@ SELECT r.lote_id, l.lote_descripcion,
 # PW01/PW02 (informe de consumo §5.1, §5.2): una fila por lote activo y visible del productor.
 # Todo sale de funciones ya filtradas por usuario (fn_lotes_visibles) o de vistas por lote:
 #   cultivo / vigilancia_activa        -> fn_lote_app (especie del lote; periodo de trampeo abierto)
-#   mtd / concepto                     -> fn_lote_resumen_app (MTD del periodo más reciente del lote)
+#   mtd                                -> MTD del periodo más reciente DE CADA LOTE (fn_mtd_serie_lote,
+#                                         decisión del Owner), con la precisión INSTITUCIONAL: el valor
+#                                         oficial indice_mtd.indi_valor (6 decimales), el mismo que el motor
+#                                         compara con el umbral para emitir el concepto. Nunca un MTD
+#                                         entre lotes ni una segunda precisión.
+#   concepto                           -> fn_lote_resumen_app
 #   ultima_visita / ultima_aplicacion  -> v_resumen_lote (max visi_t_fin_obs / apli_t_observacion vigente)
 #   cosecha y volumen esperados        -> fn_cosecha_lote_vigente, solo si la cosecha sigue ABIERTA
 #                                         (PW01 «Próxima cosecha»; igual criterio que el resumen del lote)
 #   trampas (rango)                    -> v_trampa_lote_vigente + trampa, ordenadas por número (tram_numero)
+#   trampas_revisadas                  -> decisión del Owner: trampas DISTINTAS (tram_id) con lectura leída
+#                                         (lect_leida) y vigente no anulada (v_lectura_vigente), en la ÚLTIMA
+#                                         VISITA DE ESTE LOTE (la de visi_t_fin_obs más reciente, el mismo
+#                                         criterio que ultima_visita). La lectura pertenece al lote por su
+#                                         ubicación (ubicacion_trampa.lote_id): una visita puede cubrir varios.
 _CULTIVO_LOTES = """
 SELECT a.lote_id, a.lote_descripcion, a.cultivo, a.vigilancia_activa,
-       r.mtd, r.concepto, rl.ultima_visita, rl.ultima_aplicacion,
+       mt.mtd, r.concepto, rl.ultima_visita, rl.ultima_aplicacion,
        CASE WHEN cv.abierta THEN cv.cose_fecha_esperada END AS cosecha_esperada,
        CASE WHEN cv.abierta THEN cv.cose_volumen_esperado END AS volumen_esperado,
-       tr.trampas::int AS trampas, tr.primera_trampa, tr.ultima_trampa
+       tr.trampas::int AS trampas, tr.primera_trampa, tr.ultima_trampa,
+       COALESCE(rv.trampas_revisadas, 0)::int AS trampas_revisadas
   FROM sigat.fn_lote_app(:u) a
   LEFT JOIN sigat.fn_lote_resumen_app(:u) r ON r.lote_id = a.lote_id
   LEFT JOIN sigat.v_resumen_lote rl ON rl.lote_id = a.lote_id
   LEFT JOIN sigat.fn_cosecha_lote_vigente(:u) cv ON cv.lote_id = a.lote_id
+  LEFT JOIN LATERAL (
+       SELECT s.mtd
+         FROM sigat.fn_mtd_serie_lote(:u) s
+        WHERE s.lote_id = a.lote_id
+        ORDER BY s.peri_fin DESC, s.peri_id DESC
+        LIMIT 1
+  ) mt ON true
   LEFT JOIN LATERAL (
        SELECT count(*) AS trampas,
               (array_agg(t.tram_codigo ORDER BY t.tram_numero NULLS LAST, t.tram_codigo))[1] AS primera_trampa,
@@ -112,6 +130,22 @@ SELECT a.lote_id, a.lote_descripcion, a.cultivo, a.vigilancia_activa,
          JOIN sigat.trampa t ON t.tram_id = v.tram_id
         WHERE v.lote_id = a.lote_id
   ) tr ON true
+  LEFT JOIN LATERAL (
+       SELECT vl.visi_id
+         FROM sigat.visita_lote vl
+         JOIN sigat.visita v ON v.visi_id = vl.visi_id
+        WHERE vl.lote_id = a.lote_id
+        ORDER BY v.visi_t_fin_obs DESC, v.visi_id DESC
+        LIMIT 1
+  ) uv ON true
+  LEFT JOIN LATERAL (
+       SELECT count(DISTINCT lv.tram_id) AS trampas_revisadas
+         FROM sigat.v_lectura_vigente lv
+         JOIN sigat.ubicacion_trampa u ON u.ubic_id = lv.ubic_id
+        WHERE lv.visi_id = uv.visi_id
+          AND u.lote_id = a.lote_id
+          AND lv.lect_leida
+  ) rv ON true
  ORDER BY a.lote_codigo NULLS LAST, a.lote_id
 """
 

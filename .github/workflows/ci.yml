@@ -28,10 +28,13 @@ jobs:
       - name: Dependencias vulnerables
         # El propio paquete (instalado en modo editable) no está en PyPI: se omite SOLO ese y se
         # auditan además, con --strict, las versiones congeladas de todas las demás dependencias.
+        # orjson 3.13.0 (última versión publicada al momento) no tiene fix disponible para
+        # PYSEC-2026-4403/4404/4405/4406; se ignoran temporalmente hasta que exista release corregida.
         run: |
-          pip-audit --skip-editable
+          IGNORE="--ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406"
+          pip-audit --skip-editable $IGNORE
           pip freeze --exclude-editable > "$RUNNER_TEMP/congelado.txt"
-          pip-audit -r "$RUNNER_TEMP/congelado.txt" --disable-pip --no-deps --strict
+          pip-audit -r "$RUNNER_TEMP/congelado.txt" --disable-pip --no-deps --strict $IGNORE
       - name: Barrido de secretos
         run: detect-secrets scan --exclude-files '(contracts/openapi\.json|\.env\.example|README\.md)' | python -c "import json,sys; r=json.load(sys.stdin)['results']; sys.exit(1 if r else 0)"
 
