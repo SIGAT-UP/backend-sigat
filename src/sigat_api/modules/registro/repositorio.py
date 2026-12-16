@@ -6,7 +6,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from sigat_api.compartido.errores import NoImplementado
+from sigat_api.compartido.errores import ReglaNegocio
 from sigat_api.modules.registro.dominio import EstadoPrevio
 
 _COLUMNAS_LECTURA = frozenset(
@@ -574,6 +574,14 @@ SELECT *
             {"registro": registro_id},
         )
 
+    async def lectura_actual(self, registro_id: UUID) -> dict[str, Any] | None:
+        """Última versión, incluso si quedó anulada (para responder la anulación)."""
+        return await self._fila(
+            _SELECT_LECTURA.format(origen="sigat.lectura_trampa")
+            + " WHERE l.lect_registro_id = :registro ORDER BY l.lect_version DESC LIMIT 1",
+            {"registro": registro_id},
+        )
+
     async def bloquear_lectura(self, registro_id: UUID) -> None:
         """Serializa correcciones del mismo registro lógico mediante su versión inicial."""
         await self._con.execute(
@@ -712,10 +720,9 @@ SELECT peri_id, peri_estado
     async def versiones(self, entidad: str, registro_id: UUID) -> list[dict[str, Any]]:
         """Todas las versiones de un registro lógico, de la 1 a la vigente. Nada se borra (ADR-03):
         la versión 1 es siempre "lo que se registró originalmente"."""
-        if entidad != "lectura_trampa":
-            raise NoImplementado(f"Versiones de {entidad}")
-        filas = await self._filas(
-            """
+        if entidad == "lectura_trampa":
+            filas = await self._filas(
+                """
 SELECT l.lect_version AS version, l.lect_anulada AS anulada,
        CASE WHEN l.lect_anulada THEN l.lect_motivo_anulacion ELSE l.lect_motivo_correccion END AS motivo,
        pe.pers_nombre || ' ' || pe.pers_apellido AS autor, l.usua_id,
@@ -739,8 +746,36 @@ SELECT l.lect_version AS version, l.lect_anulada AS anulada,
  WHERE l.lect_registro_id = :reg
  ORDER BY l.lect_version
 """,
-            {"reg": registro_id},
-        )
+                {"reg": registro_id},
+            )
+        elif entidad in ("aplicacion_fitosanitaria", "cosecha"):
+            prefijo = "apli" if entidad == "aplicacion_fitosanitaria" else "cose"
+            filas = await self._filas(
+                f"""
+SELECT t.{prefijo}_version AS version,
+       CASE WHEN t.{prefijo}_version = 1 THEN 'crear'
+            WHEN t.{prefijo}_anulada THEN 'anular'
+            ELSE 'corregir' END AS accion,
+       t.{prefijo}_anulada AS anulada,
+       COALESCE(t.{prefijo}_motivo_anulacion,
+                to_jsonb(t)->>'{prefijo}_motivo_correccion') AS motivo,
+       pe.pers_nombre || ' ' || pe.pers_apellido AS autor, t.usua_id,
+       t.{prefijo}_t_sincronizacion AS t_sincronizacion,
+       t.{prefijo}_t_observacion AS t_observacion,
+       to_jsonb(t) AS valores
+  FROM sigat.{entidad} t
+  JOIN sigat.usuario u ON u.usua_id = t.usua_id
+  JOIN sigat.persona pe ON pe.pers_cc = u.pers_cc
+ WHERE t.{prefijo}_registro_id = :reg
+ ORDER BY t.{prefijo}_version
+""",  # noqa: S608
+                {"reg": registro_id},
+            )
+        else:
+            raise ReglaNegocio(
+                f"La entidad {entidad} no tiene versiones consultables.",
+                codigo="ENTIDAD_NO_VERSIONADA",
+            )
         for fila in filas:
             fila["valores"] = _json(fila["valores"])
         return filas

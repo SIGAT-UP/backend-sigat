@@ -152,7 +152,8 @@ Verificación después del despliegue:
 
 ```bash
 docker exec -it <contenedor-api> alembic current
-# Debe mostrar 0008
+# Debe mostrar 0015 (head). Si muestra una revisión anterior, ejecuta
+# `alembic upgrade head` con el mismo SIGAT_DB_URL del contenedor API.
 
 docker exec -it <contenedor-postgres> \
   psql -U sigat -d sigat \
@@ -208,9 +209,23 @@ VITE_API_URL=/api/v1
 SIGAT_API_UPSTREAM=http://<host-interno-del-backend>:8000
 ```
 
-`SIGAT_API_UPSTREAM` debe ser la URL interna que muestra Coolify para el backend
-(por ejemplo `http://co8qv1moncb730lu4awplxgd:8000`), **sin ruta y sin barra
-final**. Si falta, el contenedor de la web no arranca.
+`SIGAT_API_UPSTREAM` debe ser la URL interna que muestra Coolify para el backend,
+**sin ruta y sin barra final**. Si falta, el contenedor de la web no arranca.
+
+> **Importante (fallo ya ocurrido en cierre):** el alias corto del backend en este
+> Coolify **no resuelve** y el nombre con timestamp cambia en cada redeploy. nginx
+> resuelve el upstream al arrancar, así que un redeploy del backend deja la web
+> devolviendo `502 API_NO_DISPONIBLE`. Fija el nombre en
+> **backend → Configuration → Advanced → Container Name = `sigat-api`**,
+> verifica `docker exec sigat-api getent hosts sigat-api` y usa:
+>
+> ```env
+> SIGAT_API_UPSTREAM=http://sigat-api:8000
+> ```
+>
+> Si el nombre fijo no está disponible, usa el nombre completo con timestamp y
+> **redeployea la web después de cada redeploy del backend**; regístralo como
+> excepción operativa en el acta.
 
 Modo alternativo con API en otro dominio y HTTPS:
 
@@ -274,8 +289,34 @@ docker exec -it <contenedor-postgres> psql -U sigat -d sigat \
   -c "SELECT version_num FROM api.alembic_version;"
 ```
 
-Resultado esperado: `200 OK` en salud, `0008` en Alembic y tablas en el esquema
-`sigat`. Luego prueba un login real desde la web.
+Resultado esperado: `200 OK` en salud, `0015 (head)` en Alembic y tablas en el
+esquema `sigat`. Luego prueba un login real desde la web.
+
+### 8.1 Entorno temporal de QA (sin dominio propio)
+
+Mientras no haya dominio real ni Let's Encrypt, el despliegue de QA usa la URL
+`http://<hash>.<ip>.sslip.io` generada por Coolify. Configuración temporal
+**solo para QA funcional**, no apta para el acta final:
+
+```env
+SIGAT_ENTORNO=pruebas          # permite arrancar con cookie no segura
+SIGAT_COOKIE_SEGURA=false      # el navegador guarda la cookie sobre HTTP
+SIGAT_DEPURACION=false
+SIGAT_CORS_ORIGENES=["http://<hash>.<ip>.sslip.io"]
+```
+
+> `SIGAT_ENTORNO=produccion` rechaza el arranque con `cookie_segura=false`
+> (`config.py:_exigencias_de_produccion`). Antes del cierre formal hay que
+> restaurar `produccion` + `cookie_segura=true` sobre HTTPS real.
+
+Smoke temporal:
+
+```bash
+DOM="<hash>.<ip>.sslip.io"
+curl -sS -o /dev/null -w 'web=%{http_code}\n' "http://$DOM/"
+curl -sS -i "http://$DOM/api/v1/salud"
+curl -sS "http://$DOM/api/v1/sistema/version"; echo
+```
 
 ## 9. Rollback
 

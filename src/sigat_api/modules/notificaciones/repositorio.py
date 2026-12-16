@@ -6,8 +6,6 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from sigat_api.compartido.errores import NoImplementado
-
 _COLUMNAS = """
 SELECT n.noti_id, n.cate_codigo, n.noti_titulo, n.noti_cuerpo, n.noti_creada_en, n.noti_leida_en,
        n.noti_destino_ruta, n.noti_destino_argumento
@@ -91,6 +89,8 @@ INSERT INTO sigat.notificacion
 SELECT :u, c.cate_id, :t, :c, :k, :r, :a
   FROM sigat.categoria_notificacion c
  WHERE c.cate_codigo = :cat
+   AND COALESCE((SELECT pf.perf_notificaciones_activas FROM sigat.perfil_usuario pf
+                  WHERE pf.usua_id = :u), true)
    AND NOT EXISTS (SELECT 1 FROM sigat.preferencia_notificacion p
                     WHERE p.usua_id = :u AND p.cate_id = c.cate_id AND NOT p.pref_habilitada)
 ON CONFLICT (usua_id, noti_evento_clave) DO NOTHING
@@ -109,7 +109,51 @@ RETURNING noti_id"""
         return creada is not None
 
     async def preferencias(self, usua_id: int) -> dict[str, Any]:
-        raise NoImplementado("Preferencias de notificación")
+        activas = await self._con.scalar(
+            text("SELECT perf_notificaciones_activas FROM sigat.perfil_usuario WHERE usua_id = :u"),
+            {"u": usua_id},
+        )
+        filas = await self._con.execute(
+            text(
+                """
+SELECT c.cate_codigo, COALESCE(p.pref_habilitada, true) AS habilitada
+  FROM sigat.categoria_notificacion c
+  LEFT JOIN sigat.preferencia_notificacion p
+    ON p.cate_id = c.cate_id AND p.usua_id = :u
+ ORDER BY c.cate_id
+"""
+            ),
+            {"u": usua_id},
+        )
+        return {
+            "activas": bool(activas) if activas is not None else True,
+            "categorias": {str(f["cate_codigo"]): bool(f["habilitada"]) for f in filas.mappings()},
+        }
 
     async def guardar_preferencias(self, usua_id: int, activas: bool, categorias: dict[str, bool]) -> None:
-        raise NoImplementado("Guardar preferencias de notificación")
+        await self._con.execute(
+            text(
+                """
+INSERT INTO sigat.perfil_usuario (usua_id, perf_notificaciones_activas)
+VALUES (:u, :a)
+ON CONFLICT (usua_id) DO UPDATE
+SET perf_notificaciones_activas = EXCLUDED.perf_notificaciones_activas,
+    perf_actualizado_en = now()
+"""
+            ),
+            {"u": usua_id, "a": activas},
+        )
+        for codigo, habilitada in categorias.items():
+            await self._con.execute(
+                text(
+                    """
+INSERT INTO sigat.preferencia_notificacion (usua_id, cate_id, pref_habilitada)
+SELECT :u, c.cate_id, :h
+  FROM sigat.categoria_notificacion c
+ WHERE c.cate_codigo = :cat
+ON CONFLICT (usua_id, cate_id) DO UPDATE
+SET pref_habilitada = EXCLUDED.pref_habilitada
+"""
+                ),
+                {"u": usua_id, "h": habilitada, "cat": codigo},
+            )
