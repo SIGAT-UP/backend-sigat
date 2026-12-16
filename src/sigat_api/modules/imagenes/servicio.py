@@ -17,6 +17,9 @@ _MIMES_DOCUMENTO = {
     "application/pdf",
     "application/msword",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "image/jpeg",
+    "image/png",
+    "image/webp",
 }
 
 
@@ -69,7 +72,7 @@ class ServicioArchivos:
             )
         if es_documento and s.arch_mime not in _MIMES_DOCUMENTO:
             raise ReglaNegocio(
-                "Un documento de instrucciones debe ser PDF o Word.", codigo="ARCHIVO_MIME_INVALIDO"
+                "Un documento de instrucciones debe ser PDF, Word o imagen.", codigo="ARCHIVO_MIME_INVALIDO"
             )
         if not es_documento and not s.arch_mime.startswith("image/"):
             raise ReglaNegocio("Las fotos deben ser imágenes.", codigo="ARCHIVO_MIME_INVALIDO")

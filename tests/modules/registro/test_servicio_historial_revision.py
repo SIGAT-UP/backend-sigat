@@ -14,7 +14,15 @@ from uuid import UUID
 import pytest
 
 from sigat_api.compartido.errores import Conflicto, NoEncontrado, ReglaNegocio
-from sigat_api.compartido.tipos import AccionSync, Actor, Cliente, EstadoRevision, Linaje, RolCodigo
+from sigat_api.compartido.tipos import (
+    AccionSync,
+    Actor,
+    Cliente,
+    EstadoRevision,
+    EstadoRevisionLectura,
+    Linaje,
+    RolCodigo,
+)
 from sigat_api.modules.registro import esquemas as e
 from sigat_api.modules.registro.cursor import TAMANO_PAGINA, CursorInvalido, codificar, decodificar
 from sigat_api.modules.registro.servicio import (
@@ -351,7 +359,11 @@ async def test_detalle_de_revision_trae_lecturas_y_versiones_de_las_corregidas()
 @pytest.mark.regla
 async def test_listar_revisiones_pasa_el_estado_y_calcula_advertencias() -> None:
     repo = RepoFalso()
-    repo.filas_paginadas[0].update(lote_sin_asignacion=True, deriva_reloj_seg=-900)
+    repo.filas_paginadas[0].update(
+        lote_sin_asignacion=True,
+        deriva_reloj_seg=-900,
+        estados_lecturas=["corregido", "sin_verificar"],
+    )
 
     pagina = await _revision(repo).listar(AGRONOMO, EstadoRevision.EN_REVISION, None)
 
@@ -359,6 +371,10 @@ async def test_listar_revisiones_pasa_el_estado_y_calcula_advertencias() -> None
     assert pagina.siguiente is None
     assert len(pagina.items[0].advertencias) == 2
     assert pagina.items[0].observada_el == VISITA["t_inicio_obs"]
+    assert pagina.items[0].estados_lecturas == [
+        EstadoRevisionLectura.CORREGIDO,
+        EstadoRevisionLectura.SIN_VERIFICAR,
+    ]
 
 
 @pytest.mark.regla

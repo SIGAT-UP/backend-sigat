@@ -202,6 +202,8 @@ _SELECT_REVISION = (
        AS lote_sin_asignacion
 , EXISTS (SELECT 1 FROM sigat.v_lectura_revision r
            WHERE r.visi_id = v.visi_id AND r.lect_coincide_lote IS FALSE) AS trampa_fuera_del_lote
+, ARRAY(SELECT DISTINCT r.estado_revision FROM sigat.v_lectura_revision r
+         WHERE r.visi_id = v.visi_id ORDER BY r.estado_revision) AS estados_lecturas
 """
     + _FROM_VISITA
 )

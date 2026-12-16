@@ -7115,6 +7115,14 @@
           "estado_revision": {
             "$ref": "#/components/schemas/EstadoRevision"
           },
+          "estados_lecturas": {
+            "description": "Estado derivado de cada lectura de la visita (v_lectura_revision); alimenta las pestañas de Revisiones.",
+            "items": {
+              "$ref": "#/components/schemas/EstadoRevisionLectura"
+            },
+            "title": "Estados Lecturas",
+            "type": "array"
+          },
           "lotes": {
             "items": {
               "type": "string"
@@ -7942,6 +7950,14 @@
           },
           "estado_revision": {
             "$ref": "#/components/schemas/EstadoRevision"
+          },
+          "estados_lecturas": {
+            "description": "Estado derivado de cada lectura de la visita (v_lectura_revision); alimenta las pestañas de Revisiones.",
+            "items": {
+              "$ref": "#/components/schemas/EstadoRevisionLectura"
+            },
+            "title": "Estados Lecturas",
+            "type": "array"
           },
           "lecturas": {
             "items": {

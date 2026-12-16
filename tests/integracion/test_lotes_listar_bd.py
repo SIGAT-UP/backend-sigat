@@ -324,11 +324,14 @@ def test_listar_cuenta_trampas_vigentes_y_vigilancia_activa(bd: str, h: SimpleNa
 
 
 # ------------------------------------------------------------------ indicadores
-def test_listar_con_indicadores_los_deja_en_null_mientras_no_tengan_fuente(
-    bd: str, h: SimpleNamespace
-) -> None:
-    """PENDIENTE DE REVISIÓN: ``IndicadoresLote`` no tiene fuente en la BD (ver docstring de listar).
-    Si se define cómo calcularlos, esta prueba debe cambiar."""
+def test_listar_con_indicadores_los_calcula_desde_las_vistas_existentes(bd: str, h: SimpleNamespace) -> None:
     lotes = listar(h, bd, GIL, indicadores=True)
     assert ids(lotes) == [11, 12, 21, 22]
-    assert all(lote.indicadores is None for lote in lotes)
+    assert all(lote.indicadores is not None for lote in lotes)
+    lote_12 = lote_por_id(lotes, 12)
+    assert lote_12.indicadores is not None
+    assert lote_12.indicadores.codigos_trampa == ["99001-602-001", "99001-602-002"]
+    assert lote_12.indicadores.cobertura == "sin_visitar"
+    assert lote_12.indicadores.trampas_leidas_periodo == 0
+    assert lote_12.indicadores.requiere_revision is False
+    assert lote_12.indicadores.registros_sin_verificar == 0
