@@ -109,13 +109,11 @@ class ServicioLotes:
         asignaciones vigentes. ``pred_id`` solo acota el resultado. Los lotes dados de baja no
         aparecen (``v_lote_app``).
 
-        ``incluir_indicadores`` es de la web (tarjetas del panel de administración). Los indicadores
-        se calculan con las visitas, el programa y los periodos de trampeo, que son de otro sprint
-        (fuera del alcance del issue #6); mientras tanto el bloque va en ``null`` (lo admite el
-        esquema) en vez de inventar cifras. La BD aún no tiene vista ni función que calcule los
-        campos obligatorios de ``IndicadoresLote``: ver CHANGELOG.md, «Pendientes técnicos».
+        ``incluir_indicadores`` es de la web (tarjetas del panel y listados): calcula cobertura,
+        trampas leídas, última visita/sincronización, técnico, pendientes y códigos de trampa a
+        partir de las vistas y tablas existentes. El móvil no los pide y el bloque queda ``null``.
         """
-        filas = await self._repo.lotes_visibles(actor.usua_id, pred_id)
+        filas = await self._repo.lotes_visibles(actor.usua_id, pred_id, incluir_indicadores)
         return [e.Lote(**fila) for fila in filas]
 
     async def obtener(self, actor: Actor, lote_id: int) -> e.LoteDetalle:
@@ -246,6 +244,20 @@ class ServicioTrampas:
         ``fn_lotes_visibles``); ``lote_id`` y ``pred_id`` solo acotan el resultado."""
         filas = await self._repo.trampas_visibles(actor.usua_id, lote_id, pred_id)
         return [_trampa(fila) for fila in filas]
+
+    async def opciones_trampa(self, actor: Actor, lote_id: int | None) -> e.OpcionesTrampa:
+        datos = await self._repo.opciones_trampa()
+        tecnico_predio = None
+        if lote_id is not None and await self._repo.lote_visible(actor.usua_id, lote_id):
+            tecnico_predio = await self._repo.tecnico_predio_de_lote(lote_id)
+        return e.OpcionesTrampa(
+            tipos=[e.OpcionTrampa(**f) for f in datos["tipos"]],
+            atrayentes=[e.OpcionTrampa(**f) for f in datos["atrayentes"]],
+            estados=[e.OpcionTrampa(**f) for f in datos["estados"]],
+            vigencias=[e.OpcionTrampa(**f) for f in datos["vigencias"]],
+            tecnicos=[e.OpcionTrampa(**f) for f in datos["tecnicos"]],
+            tecnico_predio_id=tecnico_predio,
+        )
 
     async def obtener(self, actor: Actor, tram_id: int) -> e.Trampa:
         """Detalle de la trampa. Si no es visible para el actor -> 404 (no 403)."""

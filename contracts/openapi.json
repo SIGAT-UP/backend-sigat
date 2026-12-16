@@ -2010,6 +2010,30 @@
         "title": "ErrorCampo",
         "type": "object"
       },
+      "ErrorImportacion": {
+        "additionalProperties": false,
+        "properties": {
+          "campo": {
+            "title": "Campo",
+            "type": "string"
+          },
+          "fila": {
+            "title": "Fila",
+            "type": "integer"
+          },
+          "mensaje": {
+            "title": "Mensaje",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fila",
+          "campo",
+          "mensaje"
+        ],
+        "title": "ErrorImportacion",
+        "type": "object"
+      },
       "EscenarioEntrada": {
         "additionalProperties": false,
         "properties": {
@@ -2545,6 +2569,20 @@
           "zona_horaria_predeterminada"
         ],
         "title": "HoraServidor",
+        "type": "object"
+      },
+      "ImportacionUsuarios": {
+        "additionalProperties": false,
+        "properties": {
+          "contenido": {
+            "title": "Contenido",
+            "type": "string"
+          }
+        },
+        "required": [
+          "contenido"
+        ],
+        "title": "ImportacionUsuarios",
         "type": "object"
       },
       "IndicadorSistema": {
@@ -4974,6 +5012,91 @@
         "title": "ObservacionRevision",
         "type": "object"
       },
+      "OpcionTrampa": {
+        "additionalProperties": false,
+        "properties": {
+          "activo": {
+            "default": true,
+            "title": "Activo",
+            "type": "boolean"
+          },
+          "descripcion": {
+            "title": "Descripcion",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "descripcion"
+        ],
+        "title": "OpcionTrampa",
+        "type": "object"
+      },
+      "OpcionesTrampa": {
+        "additionalProperties": false,
+        "description": "Opciones para el formulario de alta/edición/reubicación de trampas (móvil y web).",
+        "properties": {
+          "atrayentes": {
+            "items": {
+              "$ref": "#/components/schemas/OpcionTrampa"
+            },
+            "title": "Atrayentes",
+            "type": "array"
+          },
+          "estados": {
+            "items": {
+              "$ref": "#/components/schemas/OpcionTrampa"
+            },
+            "title": "Estados",
+            "type": "array"
+          },
+          "tecnico_predio_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tecnico Predio Id"
+          },
+          "tecnicos": {
+            "items": {
+              "$ref": "#/components/schemas/OpcionTrampa"
+            },
+            "title": "Tecnicos",
+            "type": "array"
+          },
+          "tipos": {
+            "items": {
+              "$ref": "#/components/schemas/OpcionTrampa"
+            },
+            "title": "Tipos",
+            "type": "array"
+          },
+          "vigencias": {
+            "items": {
+              "$ref": "#/components/schemas/OpcionTrampa"
+            },
+            "title": "Vigencias",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tipos",
+          "atrayentes",
+          "estados",
+          "vigencias",
+          "tecnicos"
+        ],
+        "title": "OpcionesTrampa",
+        "type": "object"
+      },
       "OperacionPendiente": {
         "additionalProperties": false,
         "description": "Operación recibida del usuario, con su clasificación y motivo.",
@@ -6992,6 +7115,14 @@
           "estado_revision": {
             "$ref": "#/components/schemas/EstadoRevision"
           },
+          "estados_lecturas": {
+            "description": "Estado derivado de cada lectura de la visita (v_lectura_revision); alimenta las pestañas de Revisiones.",
+            "items": {
+              "$ref": "#/components/schemas/EstadoRevisionLectura"
+            },
+            "title": "Estados Lecturas",
+            "type": "array"
+          },
           "lotes": {
             "items": {
               "type": "string"
@@ -7060,6 +7191,33 @@
           "motivo_revision"
         ],
         "title": "RegistroRevision",
+        "type": "object"
+      },
+      "ReporteImportacion": {
+        "additionalProperties": false,
+        "properties": {
+          "creados": {
+            "title": "Creados",
+            "type": "integer"
+          },
+          "errores": {
+            "items": {
+              "$ref": "#/components/schemas/ErrorImportacion"
+            },
+            "title": "Errores",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "creados",
+          "errores"
+        ],
+        "title": "ReporteImportacion",
         "type": "object"
       },
       "RespuestaLogin": {
@@ -7792,6 +7950,14 @@
           },
           "estado_revision": {
             "$ref": "#/components/schemas/EstadoRevision"
+          },
+          "estados_lecturas": {
+            "description": "Estado derivado de cada lectura de la visita (v_lectura_revision); alimenta las pestañas de Revisiones.",
+            "items": {
+              "$ref": "#/components/schemas/EstadoRevisionLectura"
+            },
+            "title": "Estados Lecturas",
+            "type": "array"
           },
           "lecturas": {
             "items": {
@@ -12645,6 +12811,123 @@
         "summary": "Municipios (DANE, Divipola)",
         "tags": [
           "Catálogos"
+        ]
+      }
+    },
+    "/api/v1/importaciones/usuarios": {
+      "post": {
+        "operationId": "importar_usuarios_api_v1_importaciones_usuarios_post",
+        "parameters": [
+          {
+            "description": "Bearer <token de acceso>",
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Bearer <token de acceso>",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportacionUsuarios"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReporteImportacion"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Content"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Importar usuarios desde CSV con reporte de errores",
+        "tags": [
+          "Importación"
         ]
       }
     },
@@ -19372,6 +19655,129 @@
           }
         },
         "summary": "Buscar por código ICA (QR o digitado)",
+        "tags": [
+          "Trampas"
+        ]
+      }
+    },
+    "/api/v1/trampas/opciones": {
+      "get": {
+        "operationId": "opciones_api_v1_trampas_opciones_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "lote_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lote Id"
+            }
+          },
+          {
+            "description": "Bearer <token de acceso>",
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Bearer <token de acceso>",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpcionesTrampa"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unprocessable Content"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Catálogos y técnicos para gestionar trampas",
         "tags": [
           "Trampas"
         ]

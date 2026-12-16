@@ -6,12 +6,12 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, status
 
 from sigat_api.api.dependencias import requiere
-from sigat_api.api.fabricas import servicio_auditoria, servicio_usuarios
+from sigat_api.api.fabricas import servicio_administracion, servicio_auditoria, servicio_usuarios
 from sigat_api.api.v1 import esquemas_compuestos as c
 from sigat_api.api.v1.comunes import ERRORES, Cursor
-from sigat_api.compartido.errores import NoImplementado
 from sigat_api.compartido.esquemas import Pagina
 from sigat_api.compartido.tipos import Actor, RolCodigo
+from sigat_api.modules.administracion.servicio import ServicioAdministracion
 from sigat_api.modules.auditoria import esquemas as ea
 from sigat_api.modules.auditoria.servicio import ServicioAuditoria
 from sigat_api.modules.identidad import esquemas as e
@@ -23,9 +23,25 @@ Usuarios = Annotated[ServicioUsuarios, Depends(servicio_usuarios)]
 
 
 @router.get("/admin/resumen", response_model=c.ResumenAdministracion, summary="Panel del administrador")
-async def resumen(actor: Admin) -> c.ResumenAdministracion:
+async def resumen(
+    actor: Admin,
+    panel: Annotated[ServicioAdministracion, Depends(servicio_administracion)],
+    auditoria: Annotated[ServicioAuditoria, Depends(servicio_auditoria)],
+) -> c.ResumenAdministracion:
     """Compone identidad (usuarios/roles), configuración (trampas/predios/programa) y auditoría."""
-    raise NoImplementado("Panel del administrador")
+    datos = await panel.resumen_panel()
+    recientes = await auditoria.recientes(actor, 5)
+    return c.ResumenAdministracion(
+        usuarios_activos=datos.usuarios_activos,
+        roles=datos.roles,
+        trampas=datos.trampas,
+        predios=datos.predios,
+        sistema=[c.IndicadorSistema(etiqueta=i.etiqueta, valor=i.valor, tono=i.tono) for i in datos.sistema],
+        recientes=recientes,
+        pendientes=[
+            c.PendienteSistema(titulo=p.titulo, nota=p.nota, destacado=p.destacado) for p in datos.pendientes
+        ],
+    )
 
 
 @router.get("/roles", response_model=list[e.Rol], summary="Roles del sistema")

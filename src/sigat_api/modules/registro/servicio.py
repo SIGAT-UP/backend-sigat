@@ -10,7 +10,6 @@ from sigat_api.compartido.contratos import OperacionCampo, ResultadoAplicacion
 from sigat_api.compartido.errores import (
     Conflicto,
     NoEncontrado,
-    NoImplementado,
     PreCondicionFallida,
     ReglaNegocio,
 )
@@ -367,7 +366,63 @@ class ServicioRegistro:
 
     async def anular_lectura(self, actor: Actor, registro_id: UUID, s: e.AnulacionRegistro) -> e.Lectura:
         """Agrónomo (web 'rechazar'). Versión n+1 anulada; sale del MTD; dispara reproceso."""
-        raise NoImplementado("Anular lectura")
+        if not await self._repo.lectura_visible(actor.usua_id, False, registro_id):
+            raise _lectura_no_encontrada()
+        await self._repo.bloquear_lectura(registro_id)
+        anterior = await self._repo.lectura_vigente(registro_id)
+        if anterior is None or anterior.get("lect_anulada"):
+            raise _lectura_no_encontrada()
+        if actor.disp_id is None:
+            raise ReglaNegocio(
+                "La sesión no tiene dispositivo registrado.", codigo="DISPOSITIVO_NO_REGISTRADO"
+            )
+        motivo = s.motivo.strip()
+        datos: dict[str, Any] = {
+            "visi_id": str(anterior["visi_id"]),
+            "tram_id": anterior["tram_id"],
+            "cond_id": anterior["cond_id"],
+            "lect_leida": bool(anterior["lect_leida"]),
+            "lect_motivo_anulacion": motivo,
+        }
+        if datos["lect_leida"]:
+            datos["lect_especimenes"] = anterior["lect_especimenes"]
+        else:
+            datos["lect_justificacion"] = anterior.get("lect_justificacion")
+        ahora = self._reloj.ahora()
+        version = int(anterior["lect_version"]) + 1
+        oper_id = await self._operaciones.registrar_operacion_en_linea(
+            actor,
+            EntidadSync.LECTURA_TRAMPA.value,
+            AccionSync.ANULAR.value,
+            str(registro_id),
+            version,
+            datos,
+            ahora,
+            motivo=motivo,
+        )
+        resultado = await self.aplicar(
+            actor,
+            OperacionCampo(
+                oper_id=oper_id,
+                cliente_id=uuid4(),
+                disp_id=actor.disp_id,
+                entidad=EntidadSync.LECTURA_TRAMPA,
+                accion=AccionSync.ANULAR,
+                registro_id=registro_id,
+                version=version,
+                linaje=None,
+                t_observacion=anterior["lect_t_observacion"],
+                t_captura=ahora,
+                deriva_reloj_seg=None,
+                datos=datos,
+            ),
+        )
+        if resultado.clasificacion != ClasificacionOperacion.CORRECCION:
+            raise ReglaNegocio(resultado.motivo or "No se pudo anular la lectura.", codigo=resultado.codigo)
+        lectura = await self._repo.lectura_actual(registro_id)
+        if lectura is None:
+            raise _lectura_no_encontrada()
+        return e.Lectura(**lectura)
 
 
 # ------------------------------------------------------------------ revisión: reglas puras
@@ -430,6 +485,7 @@ def _registro_revision(fila: dict[str, Any], umbral_deriva_seg: int) -> e.Regist
         trampas_leidas=fila["trampas_leidas"],
         estado_revision=fila["estado_revision"],
         motivo_revision=fila["motivo_revision"],
+        estados_lecturas=fila.get("estados_lecturas") or [],
         advertencias=advertencias_revision(fila, umbral_deriva_seg),
     )
 

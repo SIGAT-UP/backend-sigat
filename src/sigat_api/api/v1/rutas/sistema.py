@@ -5,12 +5,14 @@ import json
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
+from sqlalchemy import text
 
 from sigat_api import __version__
+from sigat_api.api.dependencias import ConexionPublicaDep, configuracion
 from sigat_api.api.v1 import esquemas_compuestos as c
-from sigat_api.compartido.errores import NoImplementado
-from sigat_api.config import obtener_configuracion
+from sigat_api.config import Configuracion, obtener_configuracion
+from sigat_api.infra.almacenamiento.objetos import AlmacenS3
 
 router = APIRouter(tags=["Sistema"])
 
@@ -21,8 +23,30 @@ async def salud() -> c.Salud:
 
 
 @router.get("/salud/listo", response_model=c.Listo, summary="Listo para atender (BD, almacén, cola)")
-async def listo() -> c.Listo:
-    raise NoImplementado("Comprobación de dependencias")
+async def listo(
+    con: ConexionPublicaDep,
+    cfg: Configuracion = Depends(configuracion),
+) -> c.Listo:
+    base_datos = False
+    cola = False
+    try:
+        base_datos = bool(await con.scalar(text("SELECT 1")))
+        cola = bool(
+            await con.scalar(
+                text("SELECT to_regnamespace(:esquema) IS NOT NULL"),
+                {"esquema": cfg.cola_esquema},
+            )
+        )
+    except Exception:
+        base_datos = False
+    almacen = await AlmacenS3(cfg).disponible()
+    estado: Any = "ok" if base_datos and almacen and cola else "degradado"
+    return c.Listo(
+        estado=estado,
+        base_datos=base_datos,
+        almacen_objetos=almacen,
+        cola=cola,
+    )
 
 
 @router.get(

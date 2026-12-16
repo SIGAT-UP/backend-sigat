@@ -18,6 +18,8 @@ from sigat_api.infra.almacenamiento.objetos import AlmacenS3
 from sigat_api.infra.cola.cola import ColaProcrastinate
 from sigat_api.infra.reloj import RelojSistema
 from sigat_api.infra.seguridad.tokens import ServicioTokens
+from sigat_api.modules.administracion.repositorio import RepositorioAdministracion
+from sigat_api.modules.administracion.servicio import ServicioAdministracion
 from sigat_api.modules.auditoria.repositorio import RepositorioAuditoria
 from sigat_api.modules.auditoria.servicio import ServicioAuditoria
 from sigat_api.modules.catalogo.repositorio import RepositorioCatalogo
@@ -42,6 +44,7 @@ from sigat_api.modules.identidad.servicio import (
 )
 from sigat_api.modules.imagenes.repositorio import RepositorioArchivos
 from sigat_api.modules.imagenes.servicio import ServicioArchivos
+from sigat_api.modules.importacion.servicio import ServicioImportacion
 from sigat_api.modules.notificaciones.repositorio import RepositorioNotificaciones
 from sigat_api.modules.notificaciones.servicio import ServicioNotificaciones
 from sigat_api.modules.planificacion.repositorio import RepositorioPlanificacion
@@ -264,3 +267,13 @@ def servicio_notificaciones(con: ConexionDep) -> ServicioNotificaciones:
 
 def servicio_auditoria(con: ConexionDep) -> ServicioAuditoria:
     return ServicioAuditoria(RepositorioAuditoria(con))
+
+
+def servicio_administracion(con: ConexionDep) -> ServicioAdministracion:
+    return ServicioAdministracion(RepositorioAdministracion(con))
+
+
+def servicio_importacion(
+    con: ConexionDep, usuarios: ServicioUsuarios = Depends(servicio_usuarios)
+) -> ServicioImportacion:
+    return ServicioImportacion(con, usuarios)

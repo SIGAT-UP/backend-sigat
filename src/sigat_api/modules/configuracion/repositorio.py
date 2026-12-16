@@ -26,6 +26,95 @@ SELECT v.*,
   LEFT JOIN sigat.v_trampa_lote_vigente vl ON vl.tram_id = v.tram_id
 """
 
+
+_INDICADORES_LOTE_SQL = """
+jsonb_build_object(
+    'escenario', res.escenario,
+    'trampas_leidas_periodo', (
+        SELECT count(DISTINCT l.tram_id)::int
+          FROM sigat.v_lectura_vigente l
+          JOIN sigat.ubicacion_trampa u ON u.ubic_id = l.ubic_id
+          JOIN sigat.periodo_trampeo p ON p.lote_id = u.lote_id
+         WHERE u.lote_id = v.lote_id
+           AND p.peri_id = (SELECT max(p2.peri_id) FROM sigat.periodo_trampeo p2 WHERE p2.lote_id = v.lote_id)
+           AND l.lect_t_observacion::date BETWEEN p.peri_inicio AND p.peri_fin
+    ),
+    'ultima_visita', (
+        SELECT max(vis.visi_t_fin_obs) FROM sigat.visita vis
+          JOIN sigat.visita_lote vl ON vl.visi_id = vis.visi_id
+         WHERE vl.lote_id = v.lote_id
+    ),
+    'ultima_sincronizacion', (
+        SELECT max(vis.visi_t_sincronizacion) FROM sigat.visita vis
+          JOIN sigat.visita_lote vl ON vl.visi_id = vis.visi_id
+         WHERE vl.lote_id = v.lote_id
+    ),
+    'tecnico_asignado', (
+        SELECT pe.pers_nombre || ' ' || pe.pers_apellido
+          FROM sigat.predio pr
+          JOIN sigat.tecnico t ON t.tecn_id = pr.pred_tecnico_registro_id
+          JOIN sigat.persona pe ON pe.pers_cc = t.pers_cc
+         WHERE pr.pred_id = v.pred_id
+    ),
+    'registros_sin_verificar', (
+        SELECT count(*)::int FROM sigat.v_lectura_revision lr
+         WHERE lr.lote_id = v.lote_id AND lr.estado_revision = 'sin_verificar'
+    ),
+    'requiere_revision', EXISTS (
+        SELECT 1 FROM sigat.v_lectura_revision lr
+         WHERE lr.lote_id = v.lote_id AND lr.estado_revision = 'sin_verificar'
+    ),
+    'cobertura', CASE
+        WHEN (SELECT count(*)::int FROM sigat.v_trampa_lote_vigente vl WHERE vl.lote_id = v.lote_id) = 0
+            THEN 'sin_visitar'
+        WHEN (SELECT count(DISTINCT l.tram_id)::int
+                FROM sigat.v_lectura_vigente l
+                JOIN sigat.ubicacion_trampa u ON u.ubic_id = l.ubic_id
+                JOIN sigat.periodo_trampeo p ON p.lote_id = u.lote_id
+               WHERE u.lote_id = v.lote_id
+                 AND p.peri_id = (SELECT max(p2.peri_id) FROM sigat.periodo_trampeo p2 WHERE p2.lote_id = v.lote_id)
+                 AND l.lect_t_observacion::date BETWEEN p.peri_inicio AND p.peri_fin) = 0
+            THEN 'sin_visitar'
+        WHEN (SELECT count(DISTINCT l.tram_id)::int
+                FROM sigat.v_lectura_vigente l
+                JOIN sigat.ubicacion_trampa u ON u.ubic_id = l.ubic_id
+                JOIN sigat.periodo_trampeo p ON p.lote_id = u.lote_id
+               WHERE u.lote_id = v.lote_id
+                 AND p.peri_id = (SELECT max(p2.peri_id) FROM sigat.periodo_trampeo p2 WHERE p2.lote_id = v.lote_id)
+                 AND l.lect_t_observacion::date BETWEEN p.peri_inicio AND p.peri_fin)
+             >= (SELECT count(*)::int FROM sigat.v_trampa_lote_vigente vl WHERE vl.lote_id = v.lote_id)
+            THEN 'completo'
+        ELSE 'parcial'
+    END,
+    'codigos_trampa', COALESCE((
+        SELECT array_agg(vl.tram_codigo ORDER BY vl.tram_codigo)
+          FROM sigat.v_trampa_lote_vigente vl WHERE vl.lote_id = v.lote_id
+    ), ARRAY[]::varchar[])
+)
+"""
+
+_SELECT_LOTE_DETALLE = (
+    "SELECT v.*, l.espc_id, l.vari_id, l.lote_fecha_plantacion, l.lote_fecha_registro, "  # noqa: S608
+    "l.lote_fecha_baja, g.lotg_version AS geometria_version, "
+    "CASE WHEN g.lotg_geom IS NULL THEN NULL ELSE ST_AsGeoJSON(g.lotg_geom) END AS geometria, "
+    + _INDICADORES_LOTE_SQL
+    + """ AS indicadores
+  FROM sigat.v_lote_app v
+  JOIN sigat.lote l ON l.lote_id = v.lote_id
+  LEFT JOIN sigat.v_lote_resumen_app res ON res.lote_id = v.lote_id
+  LEFT JOIN LATERAL (
+       SELECT lotg_version, lotg_geom
+         FROM sigat.lote_geometria
+        WHERE lote_id = v.lote_id
+          AND lotg_vigente_desde <= now()
+          AND (lotg_vigente_hasta IS NULL OR lotg_vigente_hasta > now())
+        ORDER BY lotg_version DESC
+        LIMIT 1
+  ) g ON true
+ WHERE v.lote_id = :lote_id
+"""
+)
+
 _COLUMNAS_EDITABLES_LOTE = frozenset(
     {
         "lote_descripcion",
@@ -280,20 +369,29 @@ class RepositorioConfiguracion:
         return [float(fila["minx"]), float(fila["miny"]), float(fila["maxx"]), float(fila["maxy"])]
 
     # lotes
-    async def lotes_visibles(self, usua_id: int, pred_id: int | None) -> list[dict[str, Any]]:
+    async def lotes_visibles(
+        self, usua_id: int, pred_id: int | None, incluir_indicadores: bool = False
+    ) -> list[dict[str, Any]]:
         """``SELECT * FROM fn_lote_app(:usua)`` (ya filtrado por fn_lotes_visibles).
 
         ``fn_lote_app`` ya aplica el permiso: el admin ve todos los lotes, el técnico solo los de
         sus actividades vigentes y el productor/agronomo los de sus predios. Aquí solo se acota por
-        ``pred_id`` cuando el cliente lo pide.
+        ``pred_id`` cuando el cliente lo pide. Los indicadores se calculan solo si la web los pide.
         """
+        indicadores = f", {_INDICADORES_LOTE_SQL} AS indicadores" if incluir_indicadores else ""
+        res_join = (
+            " LEFT JOIN sigat.v_lote_resumen_app res ON res.lote_id = v.lote_id"
+            if incluir_indicadores
+            else ""
+        )
         filas = await self._con.execute(
             text(
-                """
-SELECT * FROM sigat.fn_lote_app(:usua)
- WHERE CAST(:pred_id AS integer) IS NULL OR pred_id = CAST(:pred_id AS integer)
- ORDER BY lote_id
-"""
+                f"""
+SELECT v.*{indicadores}
+  FROM sigat.fn_lote_app(:usua) v{res_join}
+ WHERE CAST(:pred_id AS integer) IS NULL OR v.pred_id = CAST(:pred_id AS integer)
+ ORDER BY v.lote_id
+"""  # noqa: S608
             ),
             {"usua": usua_id, "pred_id": pred_id},
         )
@@ -309,30 +407,7 @@ SELECT * FROM sigat.fn_lote_app(:usua)
         fila = (
             (
                 await self._con.execute(
-                    text(
-                        """
-SELECT v.*,
-       l.espc_id,
-       l.vari_id,
-       l.lote_fecha_plantacion,
-       l.lote_fecha_registro,
-       l.lote_fecha_baja,
-       g.lotg_version AS geometria_version,
-       CASE WHEN g.lotg_geom IS NULL THEN NULL ELSE ST_AsGeoJSON(g.lotg_geom) END AS geometria
-  FROM sigat.v_lote_app v
-  JOIN sigat.lote l ON l.lote_id = v.lote_id
-  LEFT JOIN LATERAL (
-       SELECT lotg_version, lotg_geom
-         FROM sigat.lote_geometria
-        WHERE lote_id = v.lote_id
-          AND lotg_vigente_desde <= now()
-          AND (lotg_vigente_hasta IS NULL OR lotg_vigente_hasta > now())
-        ORDER BY lotg_version DESC
-        LIMIT 1
-  ) g ON true
- WHERE v.lote_id = :lote_id
-"""
-                    ),
+                    text(_SELECT_LOTE_DETALLE),
                     {"lote_id": lote_id},
                 )
             )
@@ -1277,3 +1352,35 @@ RETURNING ubic_id
             text("SELECT count(*)::int FROM sigat.fn_lotes_visibles(:u)"), {"u": usua_id}
         )
         return int(resultado or 0)
+
+    async def opciones_trampa(self) -> dict[str, list[dict[str, Any]]]:
+        consultas = {
+            "tipos": "SELECT tipt_id AS id, tipt_descripcion AS descripcion, true AS activo FROM sigat.tipo_trampa ORDER BY tipt_descripcion",
+            "atrayentes": "SELECT atra_id AS id, atra_descripcion AS descripcion, true AS activo FROM sigat.atrayente ORDER BY atra_descripcion",
+            "estados": "SELECT esta_id AS id, esta_descripcion AS descripcion, true AS activo FROM sigat.estado_registro ORDER BY esta_descripcion",
+            "vigencias": "SELECT vigi_id AS id, vigi_descripcion AS descripcion, true AS activo FROM sigat.vigilancia ORDER BY vigi_descripcion",
+            "tecnicos": """
+SELECT t.tecn_id AS id,
+       p.pers_nombre || ' ' || p.pers_apellido || COALESCE(' · ' || t.tecn_codigo, '') AS descripcion,
+       (e.esta_descripcion = 'activo') AS activo
+  FROM sigat.tecnico t
+  JOIN sigat.persona p ON p.pers_cc = t.pers_cc
+  JOIN sigat.estado_registro e ON e.esta_id = t.esta_id
+ ORDER BY p.pers_nombre, p.pers_apellido
+""",
+        }
+        resultado: dict[str, list[dict[str, Any]]] = {}
+        for clave, sql in consultas.items():
+            filas = await self._con.execute(text(sql))
+            resultado[clave] = [dict(f) for f in filas.mappings()]
+        return resultado
+
+    async def tecnico_predio_de_lote(self, lote_id: int) -> int | None:
+        valor = await self._con.scalar(
+            text(
+                "SELECT p.pred_tecnico_registro_id FROM sigat.lote l"
+                " JOIN sigat.predio p ON p.pred_id = l.pred_id WHERE l.lote_id = :l"
+            ),
+            {"l": lote_id},
+        )
+        return int(valor) if valor is not None else None

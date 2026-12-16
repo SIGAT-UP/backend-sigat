@@ -4,14 +4,15 @@ El hash de la contraseña (``usua_contrasena``) solo sale de aquí hacia el serv
 de autenticación; nunca llega a una respuesta HTTP ni a un log.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from sigat_api.compartido.errores import NoImplementado
+from sigat_api.compartido.errores import Conflicto
 from sigat_api.infra.db.sesion import transaccion
 
 # Columnas comunes de la sesión de un usuario (persona + rol + estado + fila hija del rol).
@@ -559,5 +560,133 @@ SELECT :cc, :cen,
             )
         )
 
+    async def actualizar_foto(self, usua_id: int, arch_id: UUID, clase: str) -> None:
+        await self._con.execute(
+            text(
+                """
+INSERT INTO sigat.perfil_usuario (usua_id, arch_id_foto, perf_foto_clase, perf_actualizado_en)
+VALUES (:u, :a, :c, now())
+ON CONFLICT (usua_id) DO UPDATE
+SET arch_id_foto = EXCLUDED.arch_id_foto,
+    perf_foto_clase = EXCLUDED.perf_foto_clase,
+    perf_actualizado_en = now()
+"""
+            ),
+            {"u": usua_id, "a": arch_id, "c": clase},
+        )
+
+    async def quitar_foto(self, usua_id: int) -> None:
+        await self._con.execute(
+            text(
+                """
+UPDATE sigat.perfil_usuario
+   SET arch_id_foto = NULL, perf_foto_clase = NULL, perf_actualizado_en = now()
+ WHERE usua_id = :u
+"""
+            ),
+            {"u": usua_id},
+        )
+
     async def asignaciones(self, usua_id: int) -> list[dict[str, Any]]:
-        raise NoImplementado("Asignaciones de predio")
+        filas = await self._con.execute(
+            text(
+                """
+SELECT up.usup_id, up.usua_id, up.pred_id, p.pred_nombre,
+       up.usup_desde AS desde, up.usup_hasta AS hasta,
+       up.usup_asignado_por AS asignado_por
+  FROM sigat.usuario_predio up
+  JOIN sigat.predio p ON p.pred_id = up.pred_id
+ WHERE up.usua_id = :u
+ ORDER BY up.usup_desde DESC, up.usup_id DESC
+"""
+            ),
+            {"u": usua_id},
+        )
+        return [dict(f) for f in filas.mappings()]
+
+    async def predio_existe(self, pred_id: int) -> bool:
+        return bool(
+            await self._con.scalar(
+                text("SELECT EXISTS (SELECT 1 FROM sigat.predio WHERE pred_id = :p)"),
+                {"p": pred_id},
+            )
+        )
+
+    async def crear_asignacion(
+        self,
+        usua_id: int,
+        pred_id: int,
+        desde: date,
+        hasta: date | None,
+        asignado_por: int | None,
+    ) -> dict[str, Any]:
+        try:
+            fila = (
+                (
+                    await self._con.execute(
+                        text(
+                            """
+INSERT INTO sigat.usuario_predio
+       (usua_id, pred_id, usup_desde, usup_hasta, usup_asignado_por)
+VALUES (:u, :p, :d, :h, :a)
+RETURNING usup_id, usua_id, pred_id, usup_desde AS desde, usup_hasta AS hasta,
+          usup_asignado_por AS asignado_por
+"""
+                        ),
+                        {"u": usua_id, "p": pred_id, "d": desde, "h": hasta, "a": asignado_por},
+                    )
+                )
+                .mappings()
+                .one()
+            )
+        except IntegrityError as exc:
+            mensaje = str(exc).lower()
+            if "usuario_predio_sin_solape" in mensaje or "exclusion" in mensaje:
+                raise Conflicto(
+                    "El predio ya está asignado a ese usuario en ese rango de fechas.",
+                    codigo="ASIGNACION_SOLAPADA",
+                ) from exc
+            raise Conflicto("No se pudo crear la asignación.", codigo="ASIGNACION_INVALIDA") from exc
+        nombre = await self._con.scalar(
+            text("SELECT pred_nombre FROM sigat.predio WHERE pred_id = :p"), {"p": pred_id}
+        )
+        return {**dict(fila), "pred_nombre": str(nombre or f"Predio {pred_id}")}
+
+    async def cerrar_asignacion(self, usua_id: int, usup_id: int) -> bool:
+        resultado = await self._con.execute(
+            text(
+                """
+UPDATE sigat.usuario_predio
+   SET usup_hasta = COALESCE(usup_hasta, CURRENT_DATE)
+ WHERE usua_id = :u AND usup_id = :id
+"""
+            ),
+            {"u": usua_id, "id": usup_id},
+        )
+        return bool(resultado.rowcount)
+
+    async def lote_visible(self, usua_id: int, lote_id: int) -> bool:
+        return bool(
+            await self._con.scalar(
+                text("SELECT EXISTS (SELECT 1 FROM sigat.fn_lotes_visibles(:u) f WHERE f.lote_id = :l)"),
+                {"u": usua_id, "l": lote_id},
+            )
+        )
+
+    async def predio_visible(self, usua_id: int, pred_id: int) -> bool:
+        return bool(
+            await self._con.scalar(
+                text(
+                    """
+SELECT EXISTS (
+  SELECT 1 FROM sigat.usuario u JOIN sigat.rol r ON r.rol_id = u.rol_id
+   WHERE u.usua_id = :u AND r.rol_codigo = 'ADMINISTRADOR'
+)
+OR EXISTS (
+  SELECT 1 FROM sigat.v_acceso_predio a WHERE a.usua_id = :u AND a.pred_id = :p
+)
+"""
+                ),
+                {"u": usua_id, "p": pred_id},
+            )
+        )

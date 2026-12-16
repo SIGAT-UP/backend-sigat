@@ -39,6 +39,15 @@ async def por_codigo(
     return await svc.buscar_por_codigo(actor, tram_codigo, lote_activo, lat, lng)
 
 
+@router.get(
+    "/opciones",
+    response_model=e.OpcionesTrampa,
+    summary="Catálogos y técnicos para gestionar trampas",
+)
+async def opciones(actor: Editor, svc: Svc, lote_id: int | None = None) -> e.OpcionesTrampa:
+    return await svc.opciones_trampa(actor, lote_id)
+
+
 @router.get("/{tram_id}", response_model=e.Trampa, summary="Detalle de la trampa")
 async def obtener(tram_id: int, actor: ActorDep, svc: Svc) -> e.Trampa:
     return await svc.obtener(actor, tram_id)

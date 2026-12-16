@@ -146,6 +146,10 @@ class RegistroRevision(Esquema):
     trampas_leidas: int
     estado_revision: EstadoRevision
     motivo_revision: str | None
+    estados_lecturas: list[EstadoRevisionLectura] = Field(
+        default_factory=list,
+        description="Estado derivado de cada lectura de la visita (v_lectura_revision); alimenta las pestañas de Revisiones.",
+    )
     advertencias: list[str] = Field(
         default_factory=list,
         description="Trampa fuera del lote, lote no asignado ese día (v_visita_lote_sin_asignacion), deriva de reloj…",

@@ -78,7 +78,9 @@ class RepoFalso:
         self.lote_punto: int | None = 1
         self.llamadas: list[tuple[Any, ...]] = []
 
-    async def lotes_visibles(self, usua_id: int, pred_id: int | None) -> list[dict[str, Any]]:
+    async def lotes_visibles(
+        self, usua_id: int, pred_id: int | None, incluir_indicadores: bool = False
+    ) -> list[dict[str, Any]]:
         self.llamadas.append(("lotes_visibles", usua_id, pred_id))
         return self.lotes
 
