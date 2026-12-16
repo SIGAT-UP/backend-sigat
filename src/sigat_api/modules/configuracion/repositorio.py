@@ -73,6 +73,14 @@ jsonb_build_object(
                 JOIN sigat.periodo_trampeo p ON p.lote_id = u.lote_id
                WHERE u.lote_id = v.lote_id
                  AND p.peri_id = (SELECT max(p2.peri_id) FROM sigat.periodo_trampeo p2 WHERE p2.lote_id = v.lote_id)
+                 AND l.lect_t_observacion::date BETWEEN p.peri_inicio AND p.peri_fin) = 0
+            THEN 'sin_visitar'
+        WHEN (SELECT count(DISTINCT l.tram_id)::int
+                FROM sigat.v_lectura_vigente l
+                JOIN sigat.ubicacion_trampa u ON u.ubic_id = l.ubic_id
+                JOIN sigat.periodo_trampeo p ON p.lote_id = u.lote_id
+               WHERE u.lote_id = v.lote_id
+                 AND p.peri_id = (SELECT max(p2.peri_id) FROM sigat.periodo_trampeo p2 WHERE p2.lote_id = v.lote_id)
                  AND l.lect_t_observacion::date BETWEEN p.peri_inicio AND p.peri_fin)
              >= (SELECT count(*)::int FROM sigat.v_trampa_lote_vigente vl WHERE vl.lote_id = v.lote_id)
             THEN 'completo'
