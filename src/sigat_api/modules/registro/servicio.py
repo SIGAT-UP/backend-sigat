@@ -485,6 +485,7 @@ def _registro_revision(fila: dict[str, Any], umbral_deriva_seg: int) -> e.Regist
         trampas_leidas=fila["trampas_leidas"],
         estado_revision=fila["estado_revision"],
         motivo_revision=fila["motivo_revision"],
+        estados_lecturas=fila.get("estados_lecturas") or [],
         advertencias=advertencias_revision(fila, umbral_deriva_seg),
     )
 

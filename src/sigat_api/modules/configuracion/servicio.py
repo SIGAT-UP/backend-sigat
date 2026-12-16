@@ -109,13 +109,11 @@ class ServicioLotes:
         asignaciones vigentes. ``pred_id`` solo acota el resultado. Los lotes dados de baja no
         aparecen (``v_lote_app``).
 
-        ``incluir_indicadores`` es de la web (tarjetas del panel de administración). Los indicadores
-        se calculan con las visitas, el programa y los periodos de trampeo, que son de otro sprint
-        (fuera del alcance del issue #6); mientras tanto el bloque va en ``null`` (lo admite el
-        esquema) en vez de inventar cifras. La BD aún no tiene vista ni función que calcule los
-        campos obligatorios de ``IndicadoresLote``: ver CHANGELOG.md, «Pendientes técnicos».
+        ``incluir_indicadores`` es de la web (tarjetas del panel y listados): calcula cobertura,
+        trampas leídas, última visita/sincronización, técnico, pendientes y códigos de trampa a
+        partir de las vistas y tablas existentes. El móvil no los pide y el bloque queda ``null``.
         """
-        filas = await self._repo.lotes_visibles(actor.usua_id, pred_id)
+        filas = await self._repo.lotes_visibles(actor.usua_id, pred_id, incluir_indicadores)
         return [e.Lote(**fila) for fila in filas]
 
     async def obtener(self, actor: Actor, lote_id: int) -> e.LoteDetalle:
