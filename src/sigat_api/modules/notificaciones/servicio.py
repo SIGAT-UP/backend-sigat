@@ -6,7 +6,7 @@ import json
 from datetime import UTC, datetime
 from typing import cast
 
-from sigat_api.compartido.errores import NoEncontrado, NoImplementado
+from sigat_api.compartido.errores import NoEncontrado
 from sigat_api.compartido.esquemas import Pagina
 from sigat_api.compartido.tipos import Actor, CategoriaNotificacion
 from sigat_api.modules.notificaciones import esquemas as e
@@ -78,12 +78,24 @@ class ServicioNotificaciones:
         await self._repo.marcar_todas(actor.usua_id, datetime.now(UTC))
 
     async def preferencias(self, actor: Actor) -> e.PreferenciasNotificacion:
-        raise NoImplementado("Preferencias de notificación")
+        datos = await self._repo.preferencias(actor.usua_id)
+        return e.PreferenciasNotificacion(
+            activas=bool(datos["activas"]),
+            categorias={
+                CategoriaNotificacion(codigo): bool(activa)
+                for codigo, activa in dict(datos["categorias"]).items()
+            },
+        )
 
     async def guardar_preferencias(
         self, actor: Actor, s: e.PreferenciasNotificacion
     ) -> e.PreferenciasNotificacion:
-        raise NoImplementado("Guardar preferencias de notificación")
+        await self._repo.guardar_preferencias(
+            actor.usua_id,
+            s.activas,
+            {codigo.value: activa for codigo, activa in s.categorias.items()},
+        )
+        return await self.preferencias(actor)
 
     async def emitir(
         self,

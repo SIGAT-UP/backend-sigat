@@ -210,6 +210,23 @@ class ActualizacionTrampa(Esquema):
     )
 
 
+class OpcionTrampa(Esquema):
+    id: int
+    descripcion: str
+    activo: bool = True
+
+
+class OpcionesTrampa(Esquema):
+    """Opciones para el formulario de alta/edición/reubicación de trampas (móvil y web)."""
+
+    tipos: list[OpcionTrampa]
+    atrayentes: list[OpcionTrampa]
+    estados: list[OpcionTrampa]
+    vigencias: list[OpcionTrampa]
+    tecnicos: list[OpcionTrampa]
+    tecnico_predio_id: int | None = None
+
+
 # ------------------------------------------------------------------ programa de inspección
 class EscenarioPrograma(Esquema):
     esce_id: int

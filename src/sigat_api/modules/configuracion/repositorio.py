@@ -1277,3 +1277,35 @@ RETURNING ubic_id
             text("SELECT count(*)::int FROM sigat.fn_lotes_visibles(:u)"), {"u": usua_id}
         )
         return int(resultado or 0)
+
+    async def opciones_trampa(self) -> dict[str, list[dict[str, Any]]]:
+        consultas = {
+            "tipos": "SELECT tipt_id AS id, tipt_descripcion AS descripcion, true AS activo FROM sigat.tipo_trampa ORDER BY tipt_descripcion",
+            "atrayentes": "SELECT atra_id AS id, atra_descripcion AS descripcion, true AS activo FROM sigat.atrayente ORDER BY atra_descripcion",
+            "estados": "SELECT esta_id AS id, esta_descripcion AS descripcion, true AS activo FROM sigat.estado_registro ORDER BY esta_descripcion",
+            "vigencias": "SELECT vigi_id AS id, vigi_descripcion AS descripcion, true AS activo FROM sigat.vigilancia ORDER BY vigi_descripcion",
+            "tecnicos": """
+SELECT t.tecn_id AS id,
+       p.pers_nombre || ' ' || p.pers_apellido || COALESCE(' · ' || t.tecn_codigo, '') AS descripcion,
+       (e.esta_descripcion = 'activo') AS activo
+  FROM sigat.tecnico t
+  JOIN sigat.persona p ON p.pers_cc = t.pers_cc
+  JOIN sigat.estado_registro e ON e.esta_id = t.esta_id
+ ORDER BY p.pers_nombre, p.pers_apellido
+""",
+        }
+        resultado: dict[str, list[dict[str, Any]]] = {}
+        for clave, sql in consultas.items():
+            filas = await self._con.execute(text(sql))
+            resultado[clave] = [dict(f) for f in filas.mappings()]
+        return resultado
+
+    async def tecnico_predio_de_lote(self, lote_id: int) -> int | None:
+        valor = await self._con.scalar(
+            text(
+                "SELECT p.pred_tecnico_registro_id FROM sigat.lote l"
+                " JOIN sigat.predio p ON p.pred_id = l.pred_id WHERE l.lote_id = :l"
+            ),
+            {"l": lote_id},
+        )
+        return int(valor) if valor is not None else None

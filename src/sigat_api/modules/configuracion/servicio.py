@@ -247,6 +247,20 @@ class ServicioTrampas:
         filas = await self._repo.trampas_visibles(actor.usua_id, lote_id, pred_id)
         return [_trampa(fila) for fila in filas]
 
+    async def opciones_trampa(self, actor: Actor, lote_id: int | None) -> e.OpcionesTrampa:
+        datos = await self._repo.opciones_trampa()
+        tecnico_predio = None
+        if lote_id is not None and await self._repo.lote_visible(actor.usua_id, lote_id):
+            tecnico_predio = await self._repo.tecnico_predio_de_lote(lote_id)
+        return e.OpcionesTrampa(
+            tipos=[e.OpcionTrampa(**f) for f in datos["tipos"]],
+            atrayentes=[e.OpcionTrampa(**f) for f in datos["atrayentes"]],
+            estados=[e.OpcionTrampa(**f) for f in datos["estados"]],
+            vigencias=[e.OpcionTrampa(**f) for f in datos["vigencias"]],
+            tecnicos=[e.OpcionTrampa(**f) for f in datos["tecnicos"]],
+            tecnico_predio_id=tecnico_predio,
+        )
+
     async def obtener(self, actor: Actor, tram_id: int) -> e.Trampa:
         """Detalle de la trampa. Si no es visible para el actor -> 404 (no 403)."""
         fila = await self._repo.trampa_por_id(actor.usua_id, tram_id)

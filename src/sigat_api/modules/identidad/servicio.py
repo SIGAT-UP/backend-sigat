@@ -12,7 +12,6 @@ from sigat_api.compartido.errores import (
     DemasiadasSolicitudes,
     NoAutenticado,
     NoEncontrado,
-    NoImplementado,
     Prohibido,
     ReglaNegocio,
 )
@@ -300,6 +299,13 @@ class ServicioPerfil:
         f = await self._repo.perfil(actor.usua_id)
         if f is None:
             raise NoAutenticado("La cuenta ya no está activa.", codigo="CUENTA_INACTIVA")
+        foto_arch_id = f["arch_id_foto"]
+        foto_url = None
+        if foto_arch_id is not None:
+            try:
+                foto_url = await self._archivos.url_temporal(foto_arch_id)
+            except Exception:
+                foto_url = None
         return e.PerfilPropio(
             usua_id=int(f["usua_id"]),
             nombre=str(f["nombre"]),
@@ -308,17 +314,20 @@ class ServicioPerfil:
             telefono=f["pers_telefono"],
             rol=RolCodigo(str(f["rol_codigo"])),
             rol_descripcion=str(f["rol_descripcion"]),
-            foto_arch_id=f["arch_id_foto"],
-            foto_url=None,
+            foto_arch_id=foto_arch_id,
+            foto_url=foto_url,
             actualizado_en=f["perf_actualizado_en"],
         )
 
     async def poner_foto(self, actor: Actor, s: e.FotoPerfilEntrada) -> e.PerfilPropio:
         """El archivo debe ser ``foto_perfil``, del mismo usuario y ``almacenado`` (validado por contenido)."""
-        raise NoImplementado("Foto de perfil")
+        await self._archivos.exigir_almacenado(s.arch_id, "foto_perfil", actor.usua_id)
+        await self._repo.actualizar_foto(actor.usua_id, s.arch_id, "foto_perfil")
+        return await self.perfil(actor)
 
     async def quitar_foto(self, actor: Actor) -> e.PerfilPropio:
-        raise NoImplementado("Quitar foto de perfil")
+        await self._repo.quitar_foto(actor.usua_id)
+        return await self.perfil(actor)
 
     async def predios(self, actor: Actor) -> list[e.PredioAccesible]:
         filas = await self._repo.predios_accesibles(actor.usua_id, actor.rol is RolCodigo.ADMINISTRADOR)
@@ -553,17 +562,31 @@ class ServicioUsuarios:
         log.info("contrasena_asignada", usua_id=usua_id, por=actor.usua_id)
 
     async def asignaciones(self, actor: Actor, usua_id: int) -> list[e.AsignacionPredio]:
-        raise NoImplementado("Asignaciones de predio")
+        if await self._repo.estado_cuenta(usua_id) is None:
+            raise NoEncontrado("El usuario no existe.", codigo="USUARIO_NO_ENCONTRADO")
+        return [e.AsignacionPredio(**f) for f in await self._repo.asignaciones(usua_id)]
 
     async def asignar_predio(
         self, actor: Actor, usua_id: int, s: e.NuevaAsignacionPredio
     ) -> e.AsignacionPredio:
         """La BD impide solapes (EXCLUDE usuario_predio_sin_solape) -> 409."""
-        raise NoImplementado("Asignación de predio")
+        await self._vigente(usua_id)
+        if s.hasta is not None and s.hasta <= s.desde:
+            raise ReglaNegocio(
+                "La fecha final debe ser posterior a la fecha inicial.", codigo="RANGO_FECHAS_INVALIDO"
+            )
+        if not await self._repo.predio_existe(s.pred_id):
+            raise NoEncontrado("El predio no existe.", codigo="PREDIO_NO_ENCONTRADO")
+        fila = await self._repo.crear_asignacion(usua_id, s.pred_id, s.desde, s.hasta, actor.usua_id)
+        log.info("predio_asignado", usua_id=usua_id, pred_id=s.pred_id, por=actor.usua_id)
+        return e.AsignacionPredio(**fila)
 
     async def cerrar_asignacion(self, actor: Actor, usua_id: int, usup_id: int) -> None:
         """No borra: fija ``usup_hasta = hoy``."""
-        raise NoImplementado("Cierre de asignación")
+        await self._vigente(usua_id)
+        if not await self._repo.cerrar_asignacion(usua_id, usup_id):
+            raise NoEncontrado("La asignación no existe.", codigo="ASIGNACION_NO_ENCONTRADA")
+        log.info("predio_asignacion_cerrada", usua_id=usua_id, usup_id=usup_id, por=actor.usua_id)
 
 
 def _exigir_contrasena_valida(clave: str, usuario: str, correo: str) -> None:
@@ -584,11 +607,16 @@ class ServicioAutorizacion:
 
     async def exigir_lote_visible(self, actor: Actor, lote_id: int) -> None:
         """``lote_id IN (SELECT * FROM fn_lotes_visibles(:usua))``; si no -> 404 (no 403, para no revelar)."""
-        raise NoImplementado("Visibilidad de lote")
+        if not await self._repo.lote_visible(actor.usua_id, lote_id):
+            raise NoEncontrado("El lote no existe.", codigo="LOTE_NO_ENCONTRADO")
 
     async def exigir_predio_visible(self, actor: Actor, pred_id: int) -> None:
-        raise NoImplementado("Visibilidad de predio")
+        if not await self._repo.predio_visible(actor.usua_id, pred_id):
+            raise NoEncontrado("El predio no existe o no tiene acceso a él.", codigo="PREDIO_NO_ENCONTRADO")
 
     async def exigir_disp_del_actor(self, actor: Actor, disp_id: UUID) -> None:
         """El ``disp_id`` del cuerpo del sync debe ser el del token."""
-        raise NoImplementado("Dispositivo del actor")
+        if actor.disp_id is None or actor.disp_id != disp_id:
+            raise Prohibido(
+                "El dispositivo no corresponde al de la sesión.", codigo="DISPOSITIVO_NO_COINCIDE"
+            )
