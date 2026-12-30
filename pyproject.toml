@@ -1,7 +1,7 @@
 [project]
 name = "sigat-durazno-api"
 version = "0.1.0"
-description = "Backend único (monolito modular) para la web SIGAT y la app móvil de vigilancia del durazno. Base de datos SIGAT v8 (PostgreSQL + PostGIS)."
+description = "Backend único (monolito modular) para la web SIGAT y la app móvil de vigilancia del durazno. Base de datos SIGAT v9 (PostgreSQL + PostGIS)."
 requires-python = ">=3.12"
 license = { text = "Propietario" }
 dependencies = [
@@ -98,7 +98,7 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "-ra --strict-markers --import-mode=importlib"
 markers = [
-  "integracion: requiere PostgreSQL/PostGIS con el esquema SIGAT v8 instalado",
+  "integracion: requiere PostgreSQL/PostGIS con el esquema SIGAT v9 instalado",
   "regla: prueba de una regla de negocio (cuenta para la cobertura de RNF-017)",
 ]
 
