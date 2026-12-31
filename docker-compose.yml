@@ -1,7 +1,7 @@
-# Entorno de DESARROLLO. La base arranca VACÍA (sin cuentas de usuario):
-#   docker compose up -d db      -> PostgreSQL 16 + PostGIS en localhost:5432
-#   alembic upgrade head          -> crea el esquema SIGAT v9 y el esquema api (desde bd/sql y migrations/)
-#   python -m sigat_api.cli inicializar-admin  -> su primer administrador (ver README)
+# Entorno de DESARROLLO.
+#   docker compose up -d db      -> PostgreSQL 16 + PostGIS en localhost:5434
+#   alembic upgrade head          -> crea esquema SIGAT v9 + api y (en desarrollo) semilla QA automática
+#                                  (usuarios por rol + datos de primer flujo). Ver README/manual.
 # Para empezar de cero:  docker compose down -v
 name: sigat-durazno
 services:

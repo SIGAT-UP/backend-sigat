@@ -12,31 +12,31 @@ La API proporciona una interfaz centralizada para gestionar solicitudes, validar
 
 El backend está diseñado para integrarse con diferentes aplicaciones del ecosistema SIGAT:
 
-- **SIGAT Web:** aplicación web para la gestión y consulta de información.
-- **SIGAT Móvil:** aplicación desarrollada con Flutter para el trabajo de campo y la interacción con los servicios del sistema.
+- **SIGAT Web (`web-frontend-sigat`):** aplicación web para la gestión y consulta de información.
+- **SIGAT Móvil (`movil-frontend-sigat`):** aplicación Flutter para trabajo de campo y sincronización con el servidor.
 
-Ambas aplicaciones se comunican con el backend mediante solicitudes HTTP y utilizan formatos de intercambio de información estandarizados.
+Ambas aplicaciones se comunican con el backend mediante solicitudes HTTP/JSON.
 
 ---
 
 ## Tecnologías utilizadas
 
-| Tecnología | Función |
-|---|---|
-| Python 3.12 | Lenguaje principal |
-| FastAPI | Framework para construir la API REST |
-| PostgreSQL 16 | Sistema de gestión de bases de datos |
-| PostGIS 3.4 | Extensión para información geográfica |
-| SQLAlchemy 2 | Acceso a la base de datos |
-| asyncpg | Conector asíncrono de PostgreSQL |
-| Alembic | Gestión de migraciones |
-| Pydantic 2 | Validación y estructuración de datos |
-| PyJWT | Gestión de tokens JWT |
-| Argon2id | Protección de contraseñas |
-| pytest | Pruebas automatizadas |
-| Ruff | Análisis y formato del código |
-| mypy | Verificación estática de tipos |
-| Docker | Contenedorización y entorno de ejecución |
+| Tecnología | Versión/configuración actual | Función |
+|---|---|---|
+| Python | `>=3.12` | Lenguaje principal |
+| FastAPI | `>=0.115` | Framework para construir la API REST |
+| PostgreSQL | 16 (docker: `postgis/postgis:16-3.4`) | Base de datos relacional |
+| PostGIS | 3.4 | Extensión geoespacial |
+| SQLAlchemy | `>=2.0.30` (asyncio) | Acceso a datos |
+| asyncpg | `>=0.29` | Driver asíncrono PostgreSQL |
+| Alembic | `>=1.13` | Migraciones de esquema |
+| Pydantic / pydantic-settings | `>=2.8` / `>=2.4` | Validación y configuración |
+| PyJWT | `>=2.9` | Tokens JWT |
+| Argon2id (`argon2-cffi`) | `>=23.1` | Hash de contraseñas |
+| aioboto3 | `>=13.0` | Almacenamiento S3 compatible (MinIO) |
+| procrastinate | `>=2.0` | Cola de trabajo sobre PostgreSQL (esquema `cola`) |
+| structlog | `>=24.1` | Observabilidad/logs |
+| Docker / Docker Compose | Compose del repo | Entorno local de ejecución |
 
 ---
 
@@ -49,251 +49,166 @@ El backend utiliza una arquitectura modular organizada por responsabilidades. Es
 ```text
 ┌──────────────────────┐
 │      SIGAT WEB       │
-│        React         │
+│      React/Vite      │
 └──────────┬───────────┘
-           │
-           │ HTTP / JSON
-           │
+           │ HTTP/JSON (/api/v1)
 ┌──────────▼───────────┐
 │      SIGAT API       │
-│       FastAPI        │
+│  FastAPI (monolito)  │
 └──────────┬───────────┘
            │
-           ├─────────────────────┐
-           │                     │
-┌──────────▼───────────┐  ┌──────▼──────────────┐
-│     SIGAT MÓVIL      │  │ Servicios internos  │
-│       Flutter        │  │                     │
-└──────────────────────┘  └──────┬──────────────┘
-                                 │
-                         ┌───────▼────────┐
-                         │  PostgreSQL    │
-                         │   + PostGIS    │
-                         └────────────────┘
+  ┌────────┼──────────────────────┐
+  │        │                      │
+┌─▼────────▼─────┐      ┌─────────▼─────────┐
+│ PostgreSQL      │      │ MinIO/S3 (opcional│
+│ + PostGIS       │      │ evidencias)       │
+│ esquemas: sigat │      └───────────────────┘
+│ api, cola       │
+└─────────────────┘
+
+┌──────────────────────┐
+│     SIGAT MÓVIL      │
+│      Flutter         │
+└──────────┬───────────┘
+           │ HTTP/JSON + sync
+           └────► SIGAT API
 ```
 
 ### Organización por capas
 
 | Capa | Responsabilidad |
 |---|---|
-| API | Recibe solicitudes HTTP, valida entradas y construye respuestas. |
-| Módulos | Agrupa los servicios y las reglas de negocio. |
-| Infraestructura | Gestiona conexiones, seguridad, almacenamiento y servicios externos. |
-| Compartido | Contiene elementos comunes, errores y definiciones reutilizables. |
-| Configuración | Centraliza las variables y parámetros de ejecución. |
+| API (`src/sigat_api/api`) | Recibe solicitudes HTTP, valida entradas, auth/deps y respuestas. |
+| Módulos (`src/sigat_api/modules`) | Reglas de negocio por dominio. |
+| Infraestructura (`src/sigat_api/infra`) | DB, seguridad, almacenamiento, observabilidad, tareas. |
+| Compartido (`src/sigat_api/compartido`) | Tipos, errores y utilidades comunes. |
+| Configuración (`src/sigat_api/config.py`) | Variables `SIGAT_*` y validaciones de arranque. |
 
 ### Comunicación entre módulos
 
-Los módulos se organizan por responsabilidades y utilizan interfaces o puertos para establecer sus dependencias.
-
-La composición de los servicios se centraliza en la capa API, favoreciendo la separación de responsabilidades, el mantenimiento y las pruebas.
+Los módulos se organizan por responsabilidades y se componen desde la capa API/servicios. La configuración se lee desde variables de entorno (`SIGAT_`).
 
 ---
 
 ## Organización funcional
 
-El código fuente se encuentra organizado en módulos que representan diferentes áreas del sistema:
+Rutas API (v1) presentes en `src/sigat_api/api/v1/rutas/`:
 
-| Módulo | Área de responsabilidad |
+| Ruta | Área |
 |---|---|
-| Identidad | Usuarios, autenticación, roles, permisos y sesiones. |
-| Catálogo | Catálogos de referencia y datos geográficos. |
-| Configuración | Información relacionada con predios, lotes, geometrías y trampas. |
-| Registro | Gestión de visitas, lecturas y registros de campo. |
-| Sincronización | Comunicación e intercambio de información con dispositivos móviles. |
-| Imágenes | Gestión de archivos, fotografías y evidencias. |
-| Concepto | Información relacionada con conceptos y resúmenes fitosanitarios. |
-| Planificación | Organización de actividades y planificaciones. |
-| Notificaciones | Gestión de avisos y notificaciones. |
-| Auditoría | Trazabilidad y consulta de registros de operaciones. |
+| `auth.py` | Autenticación y sesión |
+| `yo.py` | Perfil/usuario actual |
+| `administracion.py` | Administración de usuarios/operación |
+| `catalogos.py` | Catálogos y referencias |
+| `predios.py` | Predios |
+| `lotes.py` | Lotes |
+| `trampas.py` | Trampas y ubicaciones |
+| `registro.py` | Registro/capturas |
+| `planificaciones.py` | Planificación de actividades |
+| `sincronizacion.py` | Sincronización móvil (lotes de operaciones idempotentes) |
+| `productor.py` | Funcionalidad de productor |
+| `importacion.py` | Importación de datos |
+| `archivos.py` | Archivos/evidencias |
+| `sistema.py` | Salud y estado del sistema (`GET /api/v1/salud`) |
+
+Módulos de dominio en `src/sigat_api/modules/`: `identidad`, `catalogo`, `configuracion`, `registro`, `sincronizacion`, `imagenes`, `concepto`, `planificacion`, `notificaciones`, `auditoria`, `administracion`, `calidad`, `importacion`, `laboratorio`.
 
 ---
 
 ## Base de datos
 
-El sistema utiliza PostgreSQL con PostGIS para gestionar información estructurada y datos geográficos.
-
-La organización de los datos contempla una separación de responsabilidades entre la estructura institucional y los componentes técnicos utilizados por el backend.
+El sistema utiliza PostgreSQL con PostGIS para información estructurada y geográfica.
 
 ### Esquemas principales
 
 | Esquema | Responsabilidad |
 |---|---|
-| `sigat` | Contiene la estructura institucional y la información propia del modelo de datos de SIGAT. |
-| `api` | Agrupa componentes técnicos utilizados por el backend, como la gestión de sesiones. |
-| `cola` | Aloja los elementos asociados a la gestión de tareas en segundo plano. |
+| `sigat` | Modelo institucional SIGAT (estructura y datos de negocio). |
+| `api` | Componentes técnicos del backend (ej. sesiones, versión Alembic). |
+| `cola` | Soporte de tareas en segundo plano (procrastinate). |
 
-### Gestión de migraciones
+### Migraciones (estado actual)
 
-Las migraciones de los componentes propios del backend se administran mediante Alembic.
+Las migraciones Alembic están en `migrations/versions/` (lineal, hasta `0016`):
 
-La estructura institucional se administra mediante su mecanismo de instalación y mantenimiento correspondiente.
+- `0001`–`0015`: esquema base SIGAT v9, esquema API/sesiones, vistas/funciones, catálogos/semillas técnicas y ajustes funcionales.
+- `0016_semilla_qa_primer_flujo.py`: **semilla QA idempotente** para desarrollo (usuarios por rol + datos mínimos del primer flujo). Se ejecuta automáticamente solo con `SIGAT_ENTORNO=desarrollo`; se omite en `pruebas` y `produccion` (salvo `SIGAT_SEMILLA_QA=1`).
 
-Para consultar el historial de migraciones:
+Comandos:
 
 ```bash
 alembic history
-```
-
-Para conocer la revisión aplicada:
-
-```bash
 alembic current
-```
-
-Para aplicar las migraciones del backend:
-
-```bash
 alembic upgrade head
 ```
-
-La documentación general de los cambios se encuentra en `bd/CAMBIOS.md`.
 
 ---
 
 ## Seguridad y autenticación
 
-El backend incorpora mecanismos de seguridad para proteger las operaciones y la información gestionada por el sistema.
-
 ### Autenticación
 
-Entre los mecanismos utilizados se encuentran:
-
-- Autenticación basada en tokens JWT.
-- Gestión de sesiones y renovación de credenciales.
-- Protección de contraseñas mediante Argon2id.
-- Validación del estado de las cuentas.
-- Gestión de sesiones y mecanismos de revocación.
+- JWT Bearer (`Authorization: Bearer <token>`).
+- Hash de contraseñas con Argon2id.
+- Sesiones/refresco según configuración (`SIGAT_*`).
+- Validación de estado de cuenta y rol.
 
 ### Autorización
 
-El sistema contempla diferentes perfiles de acceso según las responsabilidades de los usuarios:
+- Control por rol/permisos en backend.
+- La API aplica validaciones y reglas de negocio (no depende del cliente).
 
-| Rol | Descripción |
-|---|---|
-| ADMINISTRADOR | Gestión administrativa del sistema. |
-| AGRONOMO_SUPERVISOR | Supervisión y consulta de información fitosanitaria. |
-| TECNICO | Actividades de campo y registro de información. |
-| PRODUCTOR | Consulta y gestión de información relacionada con su actividad productiva. |
+### Configuración sensible (actual)
 
-Los permisos se validan en el servidor. La identidad y el contexto de autorización se obtienen mediante los mecanismos de autenticación del backend.
+La configuración se lee por variables de entorno (`.env`, prefijo `SIGAT_`). Ejemplos clave:
 
-### Manejo de errores
+- `SIGAT_ENTORNO` (`desarrollo|pruebas|produccion`)
+- `SIGAT_DB_URL` (asyncpg)
+- `SIGAT_JWT_SECRETO` (obligatorio seguro en producción)
+- `SIGAT_CORS_ORIGENES`
+- `SIGAT_S3_*` (almacenamiento de evidencias)
+- `SIGAT_SMTP_*` (correo)
+- `SIGAT_SEMILLA_QA` (`1` fuerza semilla QA; `0` la desactiva; por defecto se ejecuta solo en `desarrollo`)
 
-Las respuestas de error utilizan el formato `application/problem+json`, siguiendo el estándar RFC 9457.
-
-Este formato permite entregar información estructurada para facilitar la identificación y el manejo de errores por parte de las aplicaciones cliente.
+En producción la app valida configuración insegura al arrancar (secreto JWT, cookie segura, debug apagado).
 
 ---
 
 ## Estructura del proyecto
 
 ```text
-sigat-durazno-api/
-│
-├── .github/
-│   ├── ISSUE_TEMPLATE/
-│   └── workflows/
-│
-├── bd/
-│   ├── sql/
-│   └── CAMBIOS.md
-│
-├── contracts/
-│   ├── openapi.json
-│   └── README.md
-│
-├── migrations/
-│   ├── versions/
+backend-sigat/
+├── src/sigat_api/            # Código fuente de la API
+│   ├── api/                  # Rutas y dependencias HTTP (v1)
+│   ├── modules/              # Módulos funcionales
+│   ├── infra/                # Infraestructura técnica (db, seguridad, etc.)
+│   ├── compartido/           # Componentes comunes
+│   ├── config.py             # Configuración (SIGAT_*)
+│   ├── cli.py                # Comandos de administración (consola)
+│   ├── main.py               # Punto de inicio FastAPI
+│   └── worker.py             # Worker de cola
+├── bd/sql/                   # SQL base/ajustes usados por migraciones
+├── migrations/               # Migraciones Alembic
 │   ├── env.py
-│   ├── README.md
-│   └── script.py.mako
-│
-├── scripts/
-│
-├── src/
-│   └── sigat_api/
-│       ├── api/
-│       │   └── v1/
-│       │       └── rutas/
-│       │
-│       ├── compartido/
-│       │
-│       ├── infra/
-│       │   ├── almacenamiento/
-│       │   ├── cola/
-│       │   ├── db/
-│       │   ├── observabilidad/
-│       │   └── seguridad/
-│       │
-│       └── modules/
-│           ├── auditoria/
-│           ├── catalogo/
-│           ├── concepto/
-│           ├── configuracion/
-│           ├── identidad/
-│           ├── imagenes/
-│           ├── notificaciones/
-│           ├── planificacion/
-│           ├── registro/
-│           └── sincronizacion/
-│
-├── tests/
-│   ├── contrato/
-│   ├── integracion/
-│   ├── modules/
-│   └── unit/
-│
-├── .dockerignore
-├── .editorconfig
-├── .env.example
-├── .gitattributes
-├── .gitignore
-├── .pre-commit-config.yaml
-├── .python-version
-├── alembic.ini
-├── ARCHITECTURE.md
-├── CONTRIBUTING.md
-├── docker-compose.yml
-├── Dockerfile
-├── Makefile
-├── pyproject.toml
-├── README.md
-├── requirements-dev.txt
-├── requirements.txt
-└── SECURITY.md
+│   └── versions/
+├── docker/                   # Entrypoint de contenedor
+├── .env.example              # Variables de entorno de ejemplo
+├── alembic.ini               # Configuración de Alembic
+├── docker-compose.yml        # Entorno de desarrollo (db/minio/api/worker)
+├── Dockerfile                # Imagen del servicio
+├── pyproject.toml            # Metadatos/dependencias del proyecto
+├── requirements.txt          # Dependencias de ejecución
+└── README.md                 # Este documento
 ```
-
-### Responsabilidad de los directorios
-
-- `src/sigat_api/api/`: rutas, dependencias, middleware y composición de servicios.
-- `src/sigat_api/modules/`: módulos y reglas de negocio.
-- `src/sigat_api/infra/`: conexiones y servicios de infraestructura.
-- `src/sigat_api/compartido/`: componentes y definiciones comunes.
-- `bd/sql/`: scripts SQL de la base de datos institucional.
-- `migrations/`: revisiones de Alembic.
-- `contracts/`: contrato OpenAPI de la API.
-- `tests/`: pruebas unitarias, de módulos, contrato e integración.
-- `scripts/`: herramientas auxiliares de mantenimiento y validación.
 
 ---
 
 ## Requisitos previos
 
-Para preparar un entorno de ejecución se necesitan:
-
-- Python 3.12.
-- Git.
-- Docker Desktop o PostgreSQL 16 con PostGIS 3.4.
-- Acceso a las dependencias del proyecto.
-- Configuración de las variables de entorno necesarias.
-
-Comprobar las versiones:
-
-```bash
-python --version
-git --version
-```
+- Python 3.12+
+- PostgreSQL 16 + PostGIS 3.4
+- Docker (recomendado para entorno local)
+- Git
 
 ---
 
@@ -302,205 +217,149 @@ git --version
 ### 1. Clonar el repositorio
 
 ```bash
-git clone <url-del-repositorio> sigat-durazno-api
-
-cd sigat-durazno-api
+git clone <url-del-repositorio-backend>
+cd backend-sigat
 ```
 
 ### 2. Crear el entorno virtual
 
-**Windows:**
-
-```powershell
-py -3.12 -m venv venv
-```
-
-**Linux / macOS:**
-
 ```bash
-python3.12 -m venv venv
+python -m venv .venv
 ```
 
 ### 3. Activar el entorno virtual
 
-**Windows:**
-
+**Windows (PowerShell):**
 ```powershell
-venv\Scripts\activate
+.venv\Scripts\Activate.ps1
 ```
 
 **Linux / macOS:**
-
 ```bash
-source venv/bin/activate
+source .venv/bin/activate
 ```
 
 ### 4. Instalar dependencias
 
 ```bash
+python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-Para instalar las herramientas de desarrollo:
-
-```bash
-pip install -r requirements-dev.txt
-```
-
 ### 5. Configurar las variables de entorno
-
-Crear un archivo `.env` a partir del ejemplo:
-
-**Windows:**
-
-```powershell
-Copy-Item .env.example .env
-```
-
-**Linux / macOS:**
 
 ```bash
 cp .env.example .env
 ```
 
-Configurar los valores correspondientes al entorno local, incluyendo la conexión a la base de datos y los parámetros de seguridad.
+Configura al menos:
+- `SIGAT_DB_URL`
+- `SIGAT_JWT_SECRETO`
+- `SIGAT_ENTORNO=desarrollo`
+- credenciales de DB/S3 según tu entorno
 
-Para generar un secreto aleatorio destinado a la firma de tokens:
+Generar secreto JWT (ejemplo):
 
 ```bash
 python -c "import secrets; print(secrets.token_urlsafe(64))"
 ```
 
-No publiques el archivo `.env` ni compartas sus credenciales.
+No publiques `.env` ni credenciales.
 
-### 6. Preparar la base de datos
+### 6. Levantar servicios base (Docker recomendado)
 
-Antes de iniciar el backend, debe estar disponible la estructura institucional de SIGAT, preparada mediante el mecanismo de instalación correspondiente.
+```bash
+docker compose up -d db
+# opcional: almacen (MinIO)
+docker compose up -d almacen
+```
 
-También deben estar configurados los servicios de base de datos requeridos por el entorno.
+DB local por defecto del compose: `localhost:5434` (usuario `sigat_admin`, DB `sigat`).
 
-La configuración de conexión debe corresponder a los valores definidos en el archivo `.env`.
-
-### 7. Aplicar las migraciones del backend
-
-Una vez preparada la estructura institucional, ejecutar:
+### 7. Aplicar migraciones
 
 ```bash
 alembic upgrade head
 ```
 
-Este comando aplica las migraciones correspondientes a los componentes propios del backend.
+Esto crea/actualiza el esquema. En `SIGAT_ENTORNO=desarrollo` también crea la **semilla QA automática** (idempotente) para el primer flujo (no en `pruebas` ni `produccion`).
 
-### 8. Preparar los servicios complementarios
+### 8. Usuarios QA (automático) y opciones manuales
 
-Configurar los servicios externos y componentes de infraestructura que requiera el entorno, de acuerdo con las variables de configuración del proyecto.
+Credenciales QA creadas por migración (dev/pruebas):
 
-### 9. Crear el primer administrador
+| Usuario | Rol | Contraseña |
+|---|---|---|
+| `admin.qa` | ADMINISTRADOR | `QaSigat2026!Admin` |
+| `agronomo.qa` | AGRONOMO_SUPERVISOR | `QaSigat2026!Agro` |
+| `tecnico.qa` | TECNICO | `QaSigat2026!Tec` |
+| `productor.qa` | PRODUCTOR | `QaSigat2026!Prod` |
 
-La creación del administrador inicial se realiza mediante la herramienta de consola:
+Notas QA:
+- Idempotente (re-ejecutable).
+- No crea visitas/lecturas/capturas; la captura se hace en la prueba.
+- Se omite por defecto en producción.
+
+Comandos manuales:
 
 ```bash
+# Resembrar/reparar QA (idempotente)
+python -m sigat_api.cli bootstrap-qa --confirmar-qa
+
+# Crear administrador real (no QA)
 python -m sigat_api.cli inicializar-admin --help
+
+# Ver referencias (centros/municipios)
+python -m sigat_api.cli referencias
 ```
 
-El comando permite consultar los argumentos necesarios para registrar el usuario administrador en el entorno correspondiente.
-
-La contraseña debe configurarse de manera segura y no utilizar valores predeterminados compartidos.
-
-### 10. Ejecutar el servidor
+### 9. Ejecutar el servidor
 
 ```bash
-uvicorn sigat_api.main:app --reload --port 8000
+uvicorn sigat_api.main:app --reload --app-dir src --host 0.0.0.0 --port 8000
 ```
 
-El servidor estará disponible localmente en:
+Servidor local: `http://localhost:8000`  
+Prefijo API: `/api/v1`
 
-```text
-http://localhost:8000
+### 10. Verificación rápida
+
+```bash
+curl -i http://localhost:8000/api/v1/salud
 ```
 
-La API utiliza el prefijo:
+Login QA (ejemplo):
 
-```text
-/api/v1
+```bash
+curl -s -X POST http://localhost:8000/api/v1/autenticacion/iniciar-sesion \
+  -H "Content-Type: application/json" \
+  -d '{"usuario":"admin.qa","contrasena":"QaSigat2026!Admin","cliente":"web"}'
 ```
 
-### 11. Consultar la documentación de la API
+### 11. Documentación de la API
 
-FastAPI permite consultar la documentación interactiva generada a partir del contrato OpenAPI.
-
-**Swagger UI:**
-
-```text
-http://localhost:8000/api/v1/docs
-```
-
-**OpenAPI JSON:**
-
-```text
-http://localhost:8000/api/v1/openapi.json
-```
-
-Desde Swagger se pueden consultar los recursos documentados, sus parámetros, modelos de datos y respuestas.
+- Swagger UI (solo no-producción): `http://localhost:8000/api/v1/docs`
+- OpenAPI JSON: `http://localhost:8000/api/v1/openapi.json`
 
 ---
 
-## Pruebas y calidad del código
+## Docker Compose (desarrollo)
 
-El proyecto incorpora herramientas para verificar la calidad, consistencia y comportamiento del backend.
+`docker-compose.yml` incluye servicios:
+- `db` (PostgreSQL + PostGIS)
+- `almacen` (MinIO)
+- `api` (ejecuta `alembic upgrade head` y luego uvicorn)
+- `worker` (cola/tareas)
 
-### Ejecutar pruebas unitarias y de módulos
-
-```bash
-pytest -m "not integracion"
-```
-
-### Ejecutar pruebas de integración
-
-Las pruebas de integración requieren una configuración de PostgreSQL apropiada para las bases de datos de prueba.
-
-Configurar la variable `SIGAT_DB_URL_PRUEBAS` de acuerdo con el entorno:
-
-```text
-SIGAT_DB_URL_PRUEBAS
-```
-
-Ejecutar:
+Uso típico:
 
 ```bash
-pytest -m integracion
+docker compose up -d db
+alembic upgrade head
+uvicorn sigat_api.main:app --reload --app-dir src --host 0.0.0.0 --port 8000
 ```
 
-### Verificar formato y estilo
-
-```bash
-ruff format src tests scripts
-ruff check src tests scripts
-```
-
-### Verificar tipos
-
-```bash
-mypy
-```
-
-### Verificar dependencias entre módulos
-
-```bash
-lint-imports
-```
-
-### Generar el contrato OpenAPI
-
-```bash
-python scripts/exportar_openapi.py
-```
-
-El contrato generado se encuentra en:
-
-```text
-contracts/openapi.json
-```
+O levantar servicios definidos en compose según tu flujo.
 
 ---
 
@@ -508,93 +367,33 @@ contracts/openapi.json
 
 | Comando | Función |
 |---|---|
-| `uvicorn sigat_api.main:app --reload --port 8000` | Ejecutar el servidor |
-| `alembic upgrade head` | Aplicar migraciones del backend |
-| `alembic history` | Consultar historial de migraciones |
-| `alembic current` | Consultar revisión aplicada |
-| `pytest -m "not integracion"` | Ejecutar pruebas sin integración |
-| `pytest -m integracion` | Ejecutar pruebas de integración |
-| `ruff check src tests scripts` | Revisar el código |
-| `ruff format src tests scripts` | Formatear el código |
-| `mypy` | Revisar tipos |
-| `lint-imports` | Revisar dependencias entre módulos |
-| `python scripts/exportar_openapi.py` | Generar el contrato OpenAPI |
+| `uvicorn sigat_api.main:app --reload --app-dir src --host 0.0.0.0 --port 8000` | Ejecutar API |
+| `alembic upgrade head` | Aplicar migraciones (incluye semilla QA en `desarrollo`) |
+| `alembic history` | Ver historial de migraciones |
+| `alembic current` | Ver revisión actual |
+| `python -m sigat_api.cli bootstrap-qa --confirmar-qa` | Sembrar/reparar QA (idempotente) |
+| `python -m sigat_api.cli inicializar-admin --help` | Crear admin real/manual |
+| `python -m sigat_api.cli referencias` | Ver referencias (centros/municipios) |
 
 ---
 
 ## Convenciones de desarrollo
 
-Para mantener una organización consistente, el proyecto sigue estos criterios:
-
-1. **Separación modular:** cada módulo mantiene responsabilidades definidas.
-2. **Separación por capas:** la API, los módulos, la infraestructura y los componentes compartidos conservan responsabilidades diferenciadas.
-3. **Validación:** las entradas y salidas utilizan esquemas de validación.
-4. **Seguridad:** la identidad y los permisos se verifican en el servidor.
-5. **Manejo de errores:** las respuestas utilizan un formato estructurado.
-6. **Migraciones controladas:** los cambios de estructura se incorporan mediante revisiones nuevas.
-7. **Contrato actualizado:** los cambios en la interfaz de la API deben reflejarse en su contrato OpenAPI.
-8. **Protección de información:** no se deben incorporar credenciales, secretos ni datos personales reales al repositorio.
-
----
-
-## Flujo de trabajo con Git
-
-El proyecto utiliza un flujo de trabajo basado en ramas para organizar la colaboración.
-
-| Rama | Propósito |
-|---|---|
-| `main` | Rama principal con versiones aprobadas. |
-| `develop` | Integración del trabajo del equipo. |
-| `feature/*` | Desarrollo de cambios específicos. |
-
-### Flujo recomendado
-
-1. Actualizar la rama de trabajo.
-2. Crear una rama para la tarea.
-3. Realizar los cambios correspondientes.
-4. Ejecutar las pruebas y verificaciones de calidad.
-5. Crear un Pull Request.
-6. Revisar y aprobar los cambios.
-7. Integrar las modificaciones según las reglas del repositorio.
-
-No se recomienda utilizar `git push --force` en ramas compartidas.
-
-Las pautas adicionales se encuentran en `CONTRIBUTING.md`.
+- Separación por capas (API / módulos / infra / compartido).
+- Cambios de esquema vía Alembic (`migrations/versions`), no SQL manual en caliente.
+- No subir `.env`, secretos ni datos personales reales.
+- Mantener compatibilidad con los clientes web y móvil (`/api/v1`).
 
 ---
 
 ## Documentación del proyecto
 
-| Archivo | Descripción |
+| Archivo/ruta | Descripción |
 |---|---|
-| `ARCHITECTURE.md` | Organización y arquitectura general del backend. |
-| `CONTRIBUTING.md` | Guía de contribución y flujo de trabajo. |
-| `SECURITY.md` | Información de seguridad y reporte de vulnerabilidades. |
-| `bd/CAMBIOS.md` | Convenciones y documentación de cambios de base de datos. |
-| `migrations/README.md` | Información sobre las migraciones del backend. |
-| `contracts/openapi.json` | Contrato de la API. |
-
----
-
-## Integración con las aplicaciones cliente
-
-Los clientes de SIGAT consumen los servicios del backend mediante solicitudes HTTP.
-
-### SIGAT Web
-
-La aplicación web utiliza la API para enviar solicitudes, consultar información y realizar operaciones según los permisos del usuario autenticado.
-
-### SIGAT Móvil
-
-La aplicación móvil utiliza los servicios de la API para intercambiar información con el sistema y apoyar las actividades realizadas desde dispositivos de campo.
-
-### Formato de comunicación
-
-- Protocolo: HTTP/HTTPS.
-- Formato de intercambio: JSON.
-- Autenticación: Bearer Token.
-- Prefijo de API: `/api/v1`.
-- Documentación: OpenAPI / Swagger.
+| `README.md` | Guía principal de instalación y operación. |
+| `bd/sql/` | Scripts SQL base y ajustes aplicados por migraciones. |
+| `migrations/versions/` | Historial de migraciones Alembic (incluye QA seed `0016`). |
+| `.env.example` | Variables de entorno de referencia. |
 
 ---
 
@@ -602,6 +401,4 @@ La aplicación móvil utiliza los servicios de la API para intercambiar informac
 
 **SIGAT — Sistema de Información para la Gestión y Análisis de la Vigilancia Fitosanitaria.**
 
-Plataforma tecnológica orientada a apoyar la gestión, consulta, seguimiento y análisis de información relacionada con la vigilancia fitosanitaria del cultivo de durazno.
-
-**Tecnologías principales:** Python · FastAPI · PostgreSQL · PostGIS · SQLAlchemy · Alembic · Docker.
+Backend API para vigilancia fitosanitaria del cultivo de durazno y monitoreo de *Ceratitis capitata*.

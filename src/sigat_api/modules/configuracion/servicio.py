@@ -632,7 +632,7 @@ class ServicioPaqueteCampo:
         mapa_base = e.FuenteMapaBase(
             estilo_url=None,
             plantillas_teselas=[],
-            atribucion="© SIGAT / Instituto Colombiano Agropecuario",
+            atribucion="© SIGAT",
             permite_descarga=False,
             zoom_min=12,
             zoom_max=18,
@@ -675,7 +675,7 @@ class ServicioPaqueteCampo:
         mapa_base = e.FuenteMapaBase(
             estilo_url=None,
             plantillas_teselas=[],
-            atribucion="© SIGAT / Instituto Colombiano Agropecuario",
+            atribucion="© SIGAT",
             permite_descarga=False,
             zoom_min=12,
             zoom_max=18,

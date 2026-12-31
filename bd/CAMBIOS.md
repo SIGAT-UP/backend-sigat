@@ -203,6 +203,16 @@ Ejecuta `bd/sql/17_vistas_informe_local.sql`, también incluido en `00_instalar_
 - Las vistas **no** son un mecanismo de autorización: devuelven todas las filas. El backend debe consultar solo con el filtro del usuario del token.
 - `downgrade` elimina las cuatro vistas y restaura la función sin la guarda (cuerpo de `04_funciones.sql` de la revisión 0001).
 
+### Revisión `0016` — Semilla QA idempotente para primer flujo
+
+Solo inserta datos de prueba en entornos de desarrollo (`SIGAT_ENTORNO=desarrollo`, salvo `SIGAT_SEMILLA_QA=0`) o cuando se fuerza explícitamente con `SIGAT_SEMILLA_QA=1`. No crea, modifica ni elimina tablas, columnas, restricciones, índices, vistas ni funciones. En `pruebas` y `produccion` no inserta nada por defecto (`SIGAT_ENTORNO=pruebas` parte siempre de una base sin usuarios).
+
+- Crea (si no existen) departamento/municipio QA (Tolima `73` / Ibague QA `001`) con rango geográfico, centro de acopio «Centro QA SIGAT» y cuatro usuarios por rol (`admin.qa`, `agronomo.qa`, `tecnico.qa`, `productor.qa`) con contraseña distinta por rol (hash argon2id) y `tecn_codigo` numérico.
+- Crea predio (`PRED-QA-001`), lote (`LQA-01`), asignaciones `usuario_predio` para técnico y agrónomo, trampa Jackson (`73001-0001-1`) y su ubicación vigente.
+- Crea la planificación respetando las reglas del disparador `fn_planificacion_valida`: solicitud del agrónomo dirigida al productor con el lote en `planificacion_lote`, aceptación por el productor y actividad del agrónomo para el técnico con `plan_id_origen` a esa solicitud aceptada. No crea capturas, visitas ni lecturas.
+- Es idempotente: reutiliza por código/usuario los datos ya existentes.
+- `downgrade` no borra datos QA (pueden haberse usado en capturas) y solo revierte la versión en `alembic_version`.
+
 ### Revisión `0015` — Escenario de trampeo excluyente para un valor de MTD
 
 Ejecuta `bd/sql/24_funciones_mtd_escenario.sql`, también incluido en `00_instalar_todo.sql`. **Solo agrega** la función pura `fn_escenario_mtd`; no crea ni modifica tablas, columnas, restricciones, índices, vistas ni datos. Es idempotente (`CREATE OR REPLACE`).
